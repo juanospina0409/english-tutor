@@ -45,7 +45,7 @@ Todo arranca con Docker Compose. Los detalles internos están en [docs/TECNICO.m
 ## Instalación
 1. **Clona el repositorio:**
    ```bash
-   git clone https://github.com/<tu-usuario>/english-tutor.git
+   git clone https://github.com/juanospina0409/english-tutor.git
    cd english-tutor
    ```
 2. **Crea tu archivo de configuración** a partir de la plantilla:
