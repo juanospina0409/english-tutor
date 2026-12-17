@@ -1,0 +1,12 @@
+[
+  {"text": "Yesterday I go to the supermarket with my wife and we buyed many things.", "has_error": true},
+  {"text": "I have 30 years and I work as software developer since five years.", "has_error": true},
+  {"text": "In my last job I was in charge of the migration of the database to the cloud.", "has_error": false},
+  {"text": "She don't like to wake up early, she prefer to work in the night.", "has_error": true},
+  {"text": "I am agree with you, the meeting was very long and boring.", "has_error": true},
+  {"text": "Can you explain me how to configure the server?", "has_error": true},
+  {"text": "I'm looking forward to visiting London next summer.", "has_error": false},
+  {"text": "When I arrived to the airport, my flight already left.", "has_error": true},
+  {"text": "The people is very friendly in my city, you should visit it.", "has_error": true},
+  {"text": "I've been learning English for two years, but I still struggle with listening.", "has_error": false}
+]

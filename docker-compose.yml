@@ -1,0 +1,131 @@
+# Everything with one command:  docker compose up -d --build   →  http://127.0.0.1:5173
+# First start downloads the models (several GB); see README.
+# Every port is bound to 127.0.0.1: the app has no login, so it must not be reachable
+# from other machines.
+name: english-tutor
+
+x-backend-image: &backend-image
+  build: ./backend
+  image: english-tutor-backend:local
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tutor}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example to .env)}
+      POSTGRES_DB: ${POSTGRES_DB:-english_tutor}
+    ports: ["127.0.0.1:5433:5432"]          # for psql on this machine only
+    volumes: [pgdata:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      retries: 20
+
+  # One pg_dump a day into ./backups (newest BACKUP_KEEP kept). Restore: see README.
+  backup:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-tutor}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      PGDATABASE: ${POSTGRES_DB:-english_tutor}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+    volumes:
+      - ./backups:/backups
+      - ./scripts/backup.sh:/backup.sh:ro
+    entrypoint: ["sh", "/backup.sh"]
+    depends_on:
+      db: { condition: service_healthy }
+
+  ollama:
+    image: ollama/ollama:0.40.16
+    restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: 30m
+    volumes: [ollama:/root/.ollama]         # not published: only the backend talks to it
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      retries: 20
+
+  # One-shot: downloads the local model only if it is missing (works offline once it is there).
+  ollama-pull:
+    image: ollama/ollama:0.40.16
+    environment:
+      OLLAMA_HOST: ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-gemma3:4b}
+    entrypoint: ["sh", "-c", "ollama show \"$$OLLAMA_MODEL\" >/dev/null 2>&1 || ollama pull \"$$OLLAMA_MODEL\""]
+    depends_on:
+      ollama: { condition: service_healthy }
+    restart: "no"
+
+  # One-shot: downloads Whisper and Kokoro into the models volume if they are missing.
+  models:
+    <<: *backend-image
+    command: ["python", "scripts/download_models.py"]
+    environment:
+      MODELS_DIR: /models
+      HF_HOME: /models/hf
+      STT_MODEL: ${STT_MODEL:-base.en}
+      STT_FINAL_MODEL: ${STT_FINAL_MODEL:-small.en}
+    volumes:
+      - ./backend:/app
+      - ${MODELS_PATH:-models}:/models
+    restart: "no"
+
+  # One-shot, profile "pronunciation" (on by default in .env.example): exports the phoneme
+  # model for pronunciation feedback. Needs torch, so it has its own image (~1 GB).
+  phonemes:
+    build:
+      context: ./scripts
+      dockerfile: phonemes.Dockerfile
+    image: english-tutor-phonemes:local
+    profiles: [pronunciation]
+    environment:
+      MODELS_DIR: /models
+    volumes:
+      - ${MODELS_PATH:-models}:/models
+    restart: "no"
+
+  backend:
+    <<: *backend-image
+    # No reload by default: each reload loads the voice models again (~20 s without
+    # answering) and doubles their RAM. DEV_RELOAD=1 in .env turns it on for development.
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 $${DEV_RELOAD:+--reload}"]
+    restart: unless-stopped
+    env_file: .env                          # API keys and settings, never committed
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-tutor}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-english_tutor}
+      OLLAMA_URL: http://ollama:11434
+      WATCHFILES_FORCE_POLLING: "true"      # only used with DEV_RELOAD (bind mounts on Windows)
+      MODELS_DIR: /models
+      HF_HOME: /models/hf
+    ports: ["127.0.0.1:8000:8000"]
+    volumes:
+      - ./backend:/app
+      - ${MODELS_PATH:-models}:/models      # Whisper, Kokoro and phonemes, outside the image
+    depends_on:
+      db: { condition: service_healthy }
+      ollama-pull: { condition: service_completed_successfully }
+      models: { condition: service_completed_successfully }
+      phonemes: { condition: service_completed_successfully, required: false }
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    environment:
+      API_TARGET: http://backend:8000
+    ports: ["127.0.0.1:5173:5173"]
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules                   # keep the image's Linux node_modules
+    depends_on: [backend]
+
+volumes:
+  pgdata:
+    name: ${PGDATA_VOLUME:-english-tutor_pgdata}   # set it to reuse an existing volume
+  ollama:
+  models:

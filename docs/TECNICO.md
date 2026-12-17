@@ -1,0 +1,99 @@
+# Notas técnicas
+
+Cómo funciona por dentro y por qué está hecho así. Para instalar y usar la app, ver el [README](../README.md).
+
+Las mediciones se hicieron en Windows 11 + WSL2 (Ubuntu), con un procesador de 4 núcleos y 8 hilos, 15 GB de RAM y sin tarjeta gráfica. En `phase0/INFORME.md` están las pruebas que decidieron los modelos.
+
+## Estructura
+| Carpeta | Contenido |
+|---|---|
+| `backend/` | FastAPI + SQLAlchemy 2 (async) + Alembic. Proveedores de IA en `app/llm/`, voz en `app/speech/` y `app/voice/`, tarjetas en `app/feedback/`, progreso y memoria en `app/progress/` |
+| `backend/scripts/download_models.py` | Descarga Whisper y Kokoro (servicio `models`) |
+| `frontend/` | React 19 + Vite + TypeScript + Redux Toolkit |
+| `scripts/export_phoneme_model.py`, `scripts/phonemes.Dockerfile` | Exportación del modelo de fonemas a ONNX (servicio `phonemes`) |
+| `scripts/backup.sh` | Copia diaria de la base de datos (servicio `backup`) |
+| `scripts/windows/` | Lanzador de escritorio para Windows |
+| `phase0/` | Pruebas de modelos de la fase 0 (`INFORME.md`) |
+
+## Servicios de Docker Compose
+| Servicio | Qué hace |
+|---|---|
+| `db` | PostgreSQL 18. Publicado solo en `127.0.0.1:5433`, para `psql` |
+| `backup` | Un `pg_dump` al día en `./backups`; guarda los `BACKUP_KEEP` más recientes |
+| `ollama` | Modelo local. No se publica: solo lo usa el backend |
+| `ollama-pull` | Se ejecuta una vez y descarga `OLLAMA_MODEL` si falta |
+| `models` | Se ejecuta una vez y descarga Whisper (`STT_MODEL`, `STT_FINAL_MODEL`) y Kokoro, este último verificado con SHA-256 |
+| `phonemes` | Se ejecuta una vez (perfil `pronunciation`) y exporta wav2vec2 a ONNX. Lleva torch en una imagen aparte, así el backend no lo necesita |
+| `backend` | Aplica las migraciones y arranca la API en `127.0.0.1:8000` |
+| `frontend` | Vite en `127.0.0.1:5173`; reenvía `/api` y el WebSocket de voz al backend |
+
+## Proveedores de IA
+El orden es **Groq → Gemini → Ollama (local)** (`app/llm/router.py`):
+- Un proveedor de nube se salta si no tiene clave, o si está en pausa después de un error: cuota agotada (429), clave inválida, error del servidor, falta de red o timeout.
+- La pausa dura lo que pida la API, o un valor por defecto según el error.
+- Si la API pide esperar 5 s o menos, la app espera y reintenta una vez, en lugar de pasar a Ollama.
+- Ollama nunca entra en pausa: siempre es el último intento.
+- El historial se guarda en PostgreSQL y se envía completo al proveedor que responda. El modelo local recibe solo los turnos más recientes que caben en `LOCAL_HISTORY_CHARS`.
+- Con una clave de nube, gemma3:4b no se precarga y sale de la RAM 10 minutos después de su última respuesta (`OLLAMA_KEEP_ALIVE_FALLBACK`). Sin claves, se precarga y se queda 30 minutos.
+
+Modelos de Gemini probados en diciembre de 2026:
+- `gemini-3.5-flash-lite` responde en unos 1 s.
+- `gemini-2.5-flash` ya no se ofrece a usuarios nuevos.
+- `gemini-3.5-flash` tardó más de 10 s.
+- `gemini-3-flash-preview` gasta los tokens pensando y deja la respuesta cortada.
+
+En la capa gratuita, flash-lite cortó a la petición 14 de una ráfaga de 10 s. Una conversación gasta unas 2 peticiones por turno.
+
+La transcripción con Gemini se descartó por dos motivos:
+- `gemini-3.5-transcribe` solo admite 3 peticiones por minuto en la capa gratuita.
+- flash-lite con audio ganaba menos de 1 s sobre Whisper local.
+
+## Voz
+- **faster-whisper** transcribe: `base.en` para el texto en vivo y `small.en` para el final. En las pruebas con grabaciones reales, `small.en` acertó 10 de 13 frases y `base.en`, 7.
+- **Silero VAD** (el ONNX que trae faster-whisper) detecta cuándo hablas.
+- **Kokoro** (`af_heart`) pone la voz del tutor.
+- El navegador envía el micrófono a 16 kHz por el WebSocket `/api/voice/{sesión}`.
+- En manos libres, la transcripción final empieza a los 0,4 s de pausa (`STT_GUESS_AFTER_MS`), sin esperar al silencio que cierra el turno. Si sigues hablando, se descarta. Durante una pausa no se lanzan transcripciones en vivo.
+- **Interrumpir** cancela la síntesis de las frases que faltan (`{"type": "interrupt"}`) y libera el turno para que puedas hablar enseguida.
+- **Groq (opcional):** con `GROQ_API_KEY`, el texto final lo transcribe `whisper-large-v3-turbo` en Groq, y si falla lo hace el modelo local. `STT_CLOUD_ENABLED=false` lo desactiva.
+- El backend no se recarga al cambiar el código: cada recarga vuelve a cargar los modelos de voz. Para desarrollar con recarga, usa `DEV_RELOAD=1`.
+
+Medido con grabaciones reales: el texto llega entre 1,1 y 2,4 s después del final del turno en manos libres, y entre 1,8 y 3 s después de soltar en push-to-talk. Gemini responde 1 s después.
+
+## Tarjeta de correcciones
+| Sección | De dónde sale |
+|---|---|
+| Pronunciación | El modelo de fonemas wav2vec2 compara lo que dijiste con la pronunciación de referencia de espeak. Marca hasta 2 palabras por frase, con una guía para leerlas en español, IPA y un consejo. Si Whisper entendió otra palabra, también lo indica |
+| Gramática | El modelo reescribe la frase cambiando lo mínimo, y el código compara palabra por palabra. Por eso solo señala palabras que realmente dijiste |
+| Más natural | La idea como la diría un nativo |
+| Vocabulario | 1–2 palabras del siguiente nivel. Solo con modelos en la nube |
+
+- La pronunciación llega primero; la tarjeta completa la reemplaza cuando termina el modelo de lenguaje.
+- Con un tutor en la nube, la tarjeta se prepara mientras el tutor habla. Con el modelo local, espera a que termine de hablar.
+- Con gemma3:4b la tarjeta es más corta (sin explicaciones ni vocabulario) y a veces corrige algo que estaba bien.
+
+El modelo de fonemas se exporta en fp32: en int8 corría 2–3 veces más rápido, pero alteraba justo las vocales que importan. Ocupa ~1,3 GB de RAM, se carga al arrancar y se queda cargado, porque cargarlo tarda entre 9 y 22 s y analizar una frase menos de 3 s. `PHONEME_IDLE_UNLOAD_S=600` lo libera tras 10 minutos sin uso. Usa la mitad de los núcleos, así Whisper siempre tiene CPU.
+
+## Puntuaciones, progreso y memoria
+| Puntuación (0–100) | Cómo se calcula |
+|---|---|
+| Fluidez | Palabras por minuto contra 110 (60%) y largo de las frases contra 12 palabras (40%). Solo frases habladas |
+| Pronunciación | Porcentaje de palabras de contenido sin problema marcado |
+| Gramática | Errores por palabra: un error cada 20 palabras resta 25 puntos |
+| Vocabulario | Variedad de palabras (MATTR, ventana de 25) y proporción de palabras largas. Necesita al menos 10 palabras de contenido |
+
+Son estimaciones para comparar sesiones, no una nota oficial.
+
+Al terminar una sesión, el modelo anota en segundo plano datos que contaste. Se descartan las notas que no repiten algo que dijiste, las que copian tus frases tal cual y las que hablan de otra persona, porque gemma3:4b inventaba datos. El tutor recibe esas notas y tus 3 errores de gramática más frecuentes al empezar cada sesión.
+
+## Desarrollo
+```bash
+docker compose exec backend sh -c "python -m pytest && ruff check . && mypy app"
+docker compose exec frontend sh -c "npx vitest run && npx tsc -b && npx eslint ."
+docker compose restart backend          # aplica cambios del backend
+```
+- Los tests del backend usan la base de datos desechable `english_tutor_test`, en el mismo Postgres.
+- Archivos de máximo 200 líneas y funciones de máximo 40 (ESLint lo valida en el frontend).
+- La lógica de negocio va en el backend.
+- Commits en inglés con Conventional Commits.
+- Si cambias dependencias (`pyproject.toml` o `package.json`): `docker compose up -d --build -V`.

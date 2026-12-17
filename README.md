@@ -1,0 +1,189 @@
+# English Tutor
+
+Tutor de inglés conversacional por voz para hispanohablantes que quieren pasar de B1 a B2. Hablas en inglés con un tutor que te responde con voz. Mientras tanto, la app anota tus errores de pronunciación y gramática sin interrumpir la conversación.
+
+Corre en tu propio ordenador con Docker: sin cuentas, sin suscripciones y sin límite de minutos. Funciona sin ninguna clave de pago. Si añades una clave gratuita de Gemini o Groq, el tutor responde más rápido y mejor; cuando su cuota gratuita se acaba, la conversación sigue sola con un modelo local.
+
+## Qué hace
+- **Conversación por voz** en escenarios: charla libre, entrevista técnica, conversación casual, viajes, reunión de trabajo o un tema propio.
+- **Pulsar para hablar** o **manos libres**, con la transcripción en vivo de lo que dices.
+- **Controles del tutor:** repetir su respuesta (también a 0.75x), interrumpirlo para hablar y traducir al español solo cuando lo pides.
+- **Una tarjeta de correcciones por frase:**
+  - palabras mal pronunciadas, con guía de lectura y audio;
+  - gramática: lo que dijiste y la forma correcta;
+  - una versión más natural de tu frase;
+  - vocabulario nuevo.
+- **Resumen al terminar:** puntuaciones de 0 a 100 en fluidez, pronunciación, gramática y vocabulario, tus 3 errores principales y un glosario.
+- **Progreso entre sesiones:** gráfica, errores que se repiten y glosario completo. El tutor recuerda lo que le contaste para sacar temas.
+- **Nube con respaldo local:** Groq → Gemini → Ollama. Si un proveedor falla o se queda sin cuota, responde el siguiente.
+
+## Cómo funciona
+| Parte | Tecnología |
+|---|---|
+| Interfaz | React 19 + TypeScript (Vite) |
+| API y WebSocket de voz | FastAPI (Python 3.12) |
+| Base de datos | PostgreSQL 18 |
+| Tutor | Gemini o Groq (opcionales), con gemma3:4b en Ollama como respaldo local |
+| Voz a texto | faster-whisper (local), o Whisper en Groq si das la clave |
+| Texto a voz | Kokoro (local) |
+| Pronunciación | wav2vec2 de fonemas (local) comparado con la referencia de espeak |
+
+Todo arranca con Docker Compose. Los detalles internos están en [docs/TECNICO.md](docs/TECNICO.md).
+
+## Requisitos
+- **Docker** con Docker Compose 2.20 o superior:
+  - Linux: Docker Engine.
+  - Windows: Docker Desktop, o Docker dentro de WSL2.
+  - macOS: Docker Desktop.
+- **RAM:** 16 GB recomendados. Los modelos de voz ocupan unos 3,5 GB y el modelo local otros 3 GB mientras se usa. Para Docker Desktop, dale al menos 10 GB.
+- **Disco:** unos 25 GB libres. Las imágenes de Docker ocupan ~13 GB (solo la de Ollama, 8,5 GB) y los modelos ~6 GB.
+- **No hace falta tarjeta gráfica:** todo corre en el procesador.
+- **Navegador:** Edge o Chrome. En Firefox el micrófono a 16 kHz no funciona igual.
+- **Micrófono:** con audífonos funciona mejor el modo manos libres.
+- **Internet** para la primera instalación. Después la app funciona sin conexión con el modelo local.
+
+## Instalación
+1. **Clona el repositorio:**
+   ```bash
+   git clone https://github.com/<tu-usuario>/english-tutor.git
+   cd english-tutor
+   ```
+2. **Crea tu archivo de configuración** a partir de la plantilla:
+   ```bash
+   cp .env.example .env
+   ```
+   En PowerShell: `Copy-Item .env.example .env`.
+3. **Edita `.env`:**
+   - **`POSTGRES_PASSWORD` (obligatoria):** pon una contraseña larga y aleatoria, por ejemplo la salida de `openssl rand -hex 16`. Sin ella, Docker Compose no arranca.
+   - **`GEMINI_API_KEY` (opcional, recomendada):** consíguela gratis en [Google AI Studio](https://aistudio.google.com/apikey). Hace que el tutor responda en ~1 s y que las tarjetas traigan explicaciones en español y vocabulario.
+   - **`GROQ_API_KEY` (opcional):** en [console.groq.com](https://console.groq.com/keys). Además del tutor, transcribe tu voz en la nube, que es más rápido que el modelo local.
+4. **Arranca:**
+   ```bash
+   docker compose up -d --build
+   ```
+5. **Espera a la primera puesta en marcha.** Además de las imágenes de Docker, se descargan unos 6 GB de modelos. Según tu conexión tarda entre 15 y 30 minutos; en una instalación de prueba desde cero tardó unos 15. Estos son los modelos:
+
+   | Qué se descarga | Tamaño |
+   |---|---|
+   | gemma3:4b, el modelo local | 3,3 GB |
+   | wav2vec2, exportado a ONNX para la pronunciación | 1,2 GB, más una imagen de ~1 GB con torch |
+   | Whisper `base.en` y `small.en` | ~0,6 GB |
+   | Kokoro | 0,35 GB |
+
+   Sigue el avance con:
+   ```bash
+   docker compose logs -f models phonemes ollama-pull backend
+   ```
+   Los siguientes arranques no descargan nada y tardan alrededor de 1 minuto.
+6. **Abre http://127.0.0.1:5173** y acepta el permiso del micrófono. Hasta que los modelos de voz terminan de cargar, la app muestra «Cargando los modelos de voz…».
+
+**Sin evaluación de pronunciación:** si no la quieres (te ahorras ~2 GB y unos minutos), borra la línea `COMPOSE_PROFILES=pronunciation` de `.env` antes del paso 4. La tarjeta saldrá sin esa sección. Puedes activarla después volviendo a poner la línea y ejecutando `docker compose up -d`.
+
+### Comandos útiles
+| Para | Comando |
+|---|---|
+| Apagar (los datos se conservan) | `docker compose stop` |
+| Volver a encender | `docker compose up -d` |
+| Ver qué está corriendo | `docker compose ps` |
+| Ver errores del backend | `docker compose logs backend` |
+| Actualizar tras un `git pull` | `docker compose up -d --build` |
+| Borrar todo, incluidas tus sesiones | `docker compose down -v` |
+
+### Acceso directo en Windows (opcional)
+Para Windows con Docker dentro de WSL2 (Ubuntu como distribución por defecto), hay un lanzador que abre la app en su propia ventana de Edge:
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\windows\Crear-Accesos.ps1
+```
+Crea dos accesos directos en el escritorio:
+- **English Tutor:** arranca los contenedores en WSL y abre la app en una ventana sin barra de direcciones.
+- **Apagar English Tutor:** detiene los contenedores y libera la RAM.
+
+Con Docker Desktop no hace falta: basta con `docker compose up -d` y abrir la URL.
+
+## Uso
+1. **Elige un escenario y tu nivel** y pulsa **Empezar**. Tú abres la conversación: saluda o cuenta algo y el tutor sigue a partir de ahí.
+2. **Habla:**
+   - **Pulsar para hablar:** mantén pulsado el botón (o la barra espaciadora) mientras hablas; al soltar se envía.
+   - **Manos libres:** activa el micrófono y habla. Tras 1,2 s de silencio tu frase se envía sola. Mientras el tutor habla, el micrófono se ignora para que no se escuche a sí mismo.
+3. **Escucha la respuesta.** Puedes usar:
+   - **Repetir** y **Repetir a 0.75x**;
+   - **✋ Interrumpir**, para cortar al tutor y hablar enseguida (pulsar para hablar también lo corta);
+   - **Traducir**, en cada mensaje: selecciona una frase para traducir solo esa parte.
+4. **Revisa la tarjeta** que aparece bajo cada frase tuya. La pronunciación llega primero y la gramática unos segundos después. Pulsa 🔊 para oír una palabra o la versión natural.
+5. **Pulsa Terminar** para ver el resumen de la sesión.
+   - **Descartar** borra la sesión entera, sin que cuente en tu progreso. Úsalo para pruebas o arranques en falso.
+6. En la pantalla de inicio, **Tu progreso** muestra:
+   - la gráfica de tus puntuaciones (con tabla, desde donde también puedes borrar sesiones con 🗑);
+   - los errores que se repiten;
+   - lo que el tutor recuerda de ti;
+   - el glosario completo.
+
+Las puntuaciones son estimaciones para comparar tus sesiones entre sí, no una nota oficial. En [docs/TECNICO.md](docs/TECNICO.md) se explica cómo se calculan.
+
+## Configuración
+Todo se ajusta en `.env`. Tras cambiarlo, ejecuta `docker compose up -d`.
+
+| Variable | Por defecto | Para qué |
+|---|---|---|
+| `POSTGRES_PASSWORD` | — (obligatoria) | Contraseña de la base de datos |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | vacía, `gemini-3.5-flash-lite` | Tutor en la nube con Gemini |
+| `GROQ_API_KEY`, `GROQ_MODEL` | vacía, `llama-3.3-70b-versatile` | Tutor y transcripción en la nube con Groq |
+| `STT_CLOUD_ENABLED` | `true` | Con `false`, Groq solo hace de tutor y tu voz se transcribe en local |
+| `OLLAMA_MODEL` | `gemma3:4b` | Modelo local de respaldo |
+| `COMPOSE_PROFILES` | `pronunciation` | Quítala para no instalar la evaluación de pronunciación |
+| `STT_FINAL_MODEL` | `small.en` | Whisper para el texto final. `base.en` es más rápido y menos preciso |
+| `STT_MODEL` | `base.en` | Whisper para el texto en vivo |
+| `VAD_SILENCE_MS` | `1200` | Silencio que cierra tu turno en manos libres. Súbelo si te corta al pensar |
+| `TTS_VOICE` | `af_heart` | Voz del tutor (voces de Kokoro) |
+| `MODELS_PATH` | volumen de Docker | Carpeta del ordenador donde guardar los modelos de voz |
+| `BACKUP_KEEP` | `14` | Copias diarias de la base de datos que se conservan en `backups/` |
+| `PGDATA_VOLUME` | `english-tutor_pgdata` | Volumen de la base de datos, por si quieres reutilizar uno existente |
+
+Los nombres de los modelos de la nube cambian con el tiempo: revísalos en la consola de cada proveedor.
+
+## Privacidad y seguridad
+- **No tiene usuarios ni contraseña de acceso.** Por eso todos los puertos se publican solo en `127.0.0.1` y nadie más en tu red puede abrirla. No cambies los puertos a `0.0.0.0` ni la expongas a internet.
+- **Tus claves viven solo en `.env`.** Ese archivo está en `.gitignore`: no lo subas ni lo compartas. Si se te escapa una clave, revócala en la consola del proveedor y crea otra.
+- **Los proveedores de nube reciben lo que dices:**
+  - Con Gemini o Groq configurados, el texto de tu conversación va a su API.
+  - Con Groq, también el audio de tu voz para transcribirlo.
+  - En sus planes gratuitos, estos proveedores pueden usar esos datos para mejorar sus productos.
+  - Sin claves, nada sale de tu ordenador.
+- **El audio nunca se guarda:** se transcribe en memoria y se descarta. En PostgreSQL quedan el texto de la conversación, las tarjetas, las puntuaciones y las notas de memoria.
+- **Las copias de `backups/` contienen tus conversaciones.** También están en `.gitignore`.
+- **Los modelos de Kokoro se verifican con SHA-256** al descargarlos. Las imágenes de Docker usan versiones fijas.
+
+## Copias de seguridad
+El servicio `backup` guarda una copia diaria de la base de datos en `backups/`. Para restaurar una:
+```bash
+docker compose exec -T db sh -c 'pg_restore --clean --if-exists -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < backups/english_tutor_AAAA-MM-DD.dump
+```
+
+## Solución de problemas
+| Síntoma | Qué hacer |
+|---|---|
+| `Set POSTGRES_PASSWORD in .env` al arrancar | Falta `.env` o la contraseña: repite los pasos 2 y 3 de la instalación |
+| La app se queda en «Cargando los modelos de voz…» | La primera vez tarda por las descargas. Mira `docker compose logs models phonemes backend` |
+| El tutor no oye nada | Revisa el permiso del micrófono en el navegador (icono del candado) y usa Edge o Chrome |
+| En manos libres te corta al pensar | Sube `VAD_SILENCE_MS`, por ejemplo a `1800` |
+| El indicador de arriba dice «💻 Local» y las respuestas tardan | La nube no está configurada o agotó su cuota. `docker compose logs backend` dice por qué (`gemini unavailable (quota, …)`) |
+| La tarjeta no trae pronunciación | El perfil `pronunciation` no está activo, o la exportación falló: `docker compose logs phonemes` |
+| Todo va lento | Comprueba la RAM libre. Con poca memoria, quita `COMPOSE_PROFILES=pronunciation` o usa una clave de nube, que evita cargar el modelo local |
+
+## Desarrollo
+Las pruebas y las reglas del código están en [docs/TECNICO.md](docs/TECNICO.md#desarrollo). En resumen:
+```bash
+docker compose exec backend sh -c "python -m pytest && ruff check . && mypy app"
+docker compose exec frontend sh -c "npx vitest run && npx tsc -b && npx eslint ."
+```
+
+## Modelos de terceros
+La app descarga estos modelos durante la instalación; cada uno tiene su propia licencia:
+- [Whisper](https://github.com/openai/whisper) vía [faster-whisper](https://github.com/SYSTRAN/faster-whisper)
+- [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) vía [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx)
+- [wav2vec2-lv-60-espeak-cv-ft](https://huggingface.co/facebook/wav2vec2-lv-60-espeak-cv-ft)
+- [Silero VAD](https://github.com/snakers4/silero-vad)
+- [Gemma](https://ai.google.dev/gemma/terms) vía [Ollama](https://ollama.com)
+
+## Licencia
+El código de este repositorio se publica bajo la [licencia MIT](LICENSE). Los modelos de arriba no forman parte del repositorio y siguen sus propias licencias.

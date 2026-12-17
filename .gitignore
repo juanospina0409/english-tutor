@@ -1,0 +1,24 @@
+# Secrets and personal data
+.env
+backups/
+# Voice recordings (your own voice) and generated audio
+*.wav
+*.webm
+*.m4a
+
+# Models live in ~/english-tutor-models, outside the repo
+models/
+*.onnx
+
+# Dependencies, builds and tool caches
+node_modules/
+.venv/
+__pycache__/
+frontend/dist/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+*.tsbuildinfo
+
+# Phase 0 results come from analysing the author's own voice recordings
+phase0/results/
