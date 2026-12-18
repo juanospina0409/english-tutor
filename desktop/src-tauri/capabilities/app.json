@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "app",
-  "description": "The app served by Docker on this machine: drag, resize and hide its window, and shut everything down. Nothing else.",
+  "description": "The app served by Docker on this machine: drag, resize and hide its window, change its theme, install updates of the desktop app, and shut everything down. Nothing else.",
   "windows": ["main"],
   "remote": { "urls": ["http://127.0.0.1:5173", "http://127.0.0.1:5173/*"] },
   "permissions": [
@@ -9,6 +9,9 @@
     "core:window:allow-set-size",
     "core:window:allow-hide",
     "core:window:allow-show",
-    "allow-shutdown"
+    "allow-shutdown",
+    "allow-set-theme",
+    "allow-check-update",
+    "allow-install-update"
   ]
 }

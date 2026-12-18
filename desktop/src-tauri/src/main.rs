@@ -2,19 +2,22 @@
 //! hidden from the tray icon or Ctrl+Shift+E. The app itself runs in Docker from the
 //! project folder: this program starts it (`docker compose up -d`) with Docker Desktop or,
 //! without it, Docker inside WSL, and shows http://127.0.0.1:5173.
+//! New versions come from GitHub Releases, signed (tauri-plugin-updater; see RELEASING.md).
 
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, WebviewWindow, WindowEvent};
+use tauri::{AppHandle, Manager, State, Theme, WebviewWindow, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::ShortcutState;
+use tauri_plugin_updater::{Update, UpdaterExt};
 use tauri_plugin_window_state::StateFlags;
 
 const APP_ORIGIN: &str = "http://127.0.0.1:5173";
@@ -32,6 +35,9 @@ struct Config {
     /// WSL distribution with Docker, when Docker Desktop is not installed. None: the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     wsl_distro: Option<String>,
+    /// "light" or "dark", as chosen in the app. None: the system's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    theme: Option<String>,
 }
 
 /// What the startup page shows when the app cannot start (desktop/ui/index.html).
@@ -252,6 +258,70 @@ fn shutdown(app: AppHandle) {
     shut_down(&app);
 }
 
+/// The window's theme: the startup page and native dialogs follow it, and so does the page's
+/// prefers-color-scheme. None: the system's.
+fn apply_theme(app: &AppHandle, theme: Option<&str>) {
+    let theme = match theme {
+        Some("dark") => Some(Theme::Dark),
+        Some("light") => Some(Theme::Light),
+        _ => None,
+    };
+    if let Some(window) = main_window(app) {
+        let _ = window.set_theme(theme);
+    }
+}
+
+/// The app's theme toggle (frontend/src/theme.ts): remembered for the next start.
+#[tauri::command]
+fn set_theme(app: AppHandle, theme: String) {
+    let mut config = load_config(&app);
+    config.theme = matches!(theme.as_str(), "light" | "dark").then_some(theme);
+    save_config(&app, &config);
+    apply_theme(&app, config.theme.as_deref());
+}
+
+/// The update found by check_update, kept for install_update.
+#[derive(Default)]
+struct PendingUpdate(Mutex<Option<Update>>);
+
+/// What the app shows of a new version.
+#[derive(Serialize)]
+struct UpdateInfo {
+    version: String,
+    notes: Option<String>,
+}
+
+/// Asks GitHub Releases (plugins.updater in tauri.conf.json) for a newer, signed version.
+#[tauri::command]
+async fn check_update(app: AppHandle, pending: State<'_, PendingUpdate>) -> Result<Option<UpdateInfo>, String> {
+    let update = app
+        .updater()
+        .map_err(|e| e.to_string())?
+        .check()
+        .await
+        .map_err(|e| format!("No se pudo buscar actualizaciones: {e}"))?;
+    let info = update.as_ref().map(|u| UpdateInfo { version: u.version.clone(), notes: u.body.clone() });
+    *pending.0.lock().unwrap_or_else(|e| e.into_inner()) = update;
+    Ok(info)
+}
+
+/// Downloads the update, checks its signature, installs it and restarts the app. The
+/// containers keep running: the restarted app finds them up.
+#[tauri::command]
+async fn install_update(app: AppHandle, pending: State<'_, PendingUpdate>) -> Result<(), String> {
+    let update = pending
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+        .ok_or("No hay ninguna actualización pendiente.")?;
+    update
+        .download_and_install(|_, _| {}, || {})
+        .await
+        .map_err(|e| format!("No se pudo instalar la actualización: {e}"))?;
+    app.restart()
+}
+
 fn toggle(window: &WebviewWindow) {
     if window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false) {
         let _ = window.hide();
@@ -358,10 +428,20 @@ fn main() {
                 .build(),
         )
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![shutdown, start_backend, choose_repo])
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(PendingUpdate::default())
+        .invoke_handler(tauri::generate_handler![
+            shutdown,
+            start_backend,
+            choose_repo,
+            set_theme,
+            check_update,
+            install_update
+        ])
         .setup(|app| {
             let handle = app.handle();
             build_tray(handle)?;
+            apply_theme(handle, load_config(handle).theme.as_deref());
             if let Some(window) = main_window(handle) {
                 allow_microphone(&window);
             }

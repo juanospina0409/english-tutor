@@ -1,6 +1,7 @@
-import { useCallback } from 'react'
+import { useCallback, type ReactNode } from 'react'
 
 import { ChatView } from './components/ChatView'
+import { useConfirm } from './components/ConfirmDialog'
 import { Home } from './components/Home'
 import { TitleBar } from './components/TitleBar'
 import { useDesktop } from './desktop/useDesktop'
@@ -8,8 +9,11 @@ import { MessageInput } from './components/MessageInput'
 import { ModeBadge } from './components/ModeBadge'
 import { PlaybackControls } from './components/PlaybackControls'
 import { SCENARIOS } from './components/ScenarioPicker'
+import { ThemeToggle } from './components/ThemeToggle'
+import { UpdateBanner } from './components/UpdateBanner'
 import { VoiceBar } from './components/VoiceBar'
 import { useProviderStatus } from './hooks/useProviderStatus'
+import { useTheme } from './hooks/useTheme'
 import { useAppDispatch, useAppSelector } from './store'
 import { api } from './api/client'
 import {
@@ -24,22 +28,31 @@ import {
 import { SessionReportView } from './components/Progress'
 import type { VoiceClient } from './voice/client'
 import { useVoice } from './voice/useVoice'
-
-const confirmDiscard = () =>
-  window.confirm('¿Descartar esta sesión? Se borra todo lo que dijiste en ella y no cuenta en tu progreso.')
+import type { Theme } from './theme'
 
 function SessionHeader() {
   const dispatch = useAppDispatch()
   const session = useAppSelector((s) => s.practice.session)!
   const ending = useAppSelector((s) => s.practice.status === 'ending')
   const label = SCENARIOS.find((s) => s.value === session.scenario)?.label
+  const { confirm, dialog } = useConfirm()
+  const discard = async () => {
+    const ok = await confirm({
+      title: '¿Descartar esta sesión?',
+      message: 'Se borra todo lo que dijiste en ella y no cuenta en tu progreso.',
+      confirmLabel: 'Descartar',
+      danger: true,
+    })
+    if (ok) dispatch(discardSession(session.id))
+  }
   return (
     <div className="session-header">
+      {dialog}
       <span>{session.custom_topic ?? label} · {session.level}</span>
       <span className="session-actions">
         <button type="button" className="secondary" disabled={ending}
           title="Borra esta sesión: no cuenta en tu progreso ni en la memoria"
-          onClick={() => confirmDiscard() && dispatch(discardSession(session.id))}>
+          onClick={discard}>
           Descartar
         </button>
         <button type="button" disabled={ending} onClick={() => dispatch(finishSession(session.id))}>
@@ -91,6 +104,19 @@ function Practice({ client }: { client: VoiceClient }) {
   )
 }
 
+/** In a browser: the title, the provider badge and the theme toggle. */
+function BrowserHeader({ badge, theme, onToggleTheme }: { badge: ReactNode; theme: Theme; onToggleTheme: () => void }) {
+  return (
+    <header>
+      <h1>English Tutor</h1>
+      <span className="header-actions">
+        {badge}
+        <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+      </span>
+    </header>
+  )
+}
+
 export default function App() {
   const dispatch = useAppDispatch()
   const { session, status, error, provider, report } = useAppSelector((s) => s.practice)
@@ -99,7 +125,10 @@ export default function App() {
   const client = useVoice(session?.id)
   const listen = useListen()
   const showError = useCallback((message: string) => dispatch(errorShown(message)), [dispatch])
-  const { desktop, compact, toggleCompact, hide, shutdown } = useDesktop(showError)
+  const { confirm, dialog } = useConfirm()
+  const { desktop, compact, toggleCompact, hide, shutdown, update, updating, install } =
+    useDesktop(showError, confirm)
+  const { theme, toggleTheme } = useTheme()
   const badge = <ModeBadge provider={provider} status={providers} />
 
   let screen
@@ -118,14 +147,13 @@ export default function App() {
     <main className={`app${desktop ? ' desktop' : ''}${compact ? ' compact' : ''}`}>
       {desktop ? (
         <TitleBar compact={compact} onToggleCompact={toggleCompact} onHide={hide}
-          onShutdown={shutdown} badge={badge} />
+          onShutdown={shutdown} theme={theme} onToggleTheme={toggleTheme} badge={badge} />
       ) : (
-        <header>
-          <h1>English Tutor</h1>
-          {badge}
-        </header>
+        <BrowserHeader badge={badge} theme={theme} onToggleTheme={toggleTheme} />
       )}
+      {update && <UpdateBanner update={update} updating={updating} onInstall={install} />}
       {screen}
+      {dialog}
       {(error || micError) && <p className="error" role="alert">{error ?? micError}</p>}
     </main>
   )

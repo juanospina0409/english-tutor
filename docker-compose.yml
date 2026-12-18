@@ -137,7 +137,7 @@ services:
       - -c
       - >-
         npm ci --no-fund --no-audit &&
-        npx tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc &&
+        npx tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --config src-tauri/tauri.local.conf.json &&
         mkdir -p dist &&
         cp /target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe dist/ &&
         ls -lh dist

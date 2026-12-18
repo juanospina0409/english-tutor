@@ -6,6 +6,9 @@ import App from './App'
 import { StartupGate } from './components/StartupGate'
 import { makeStore } from './store'
 import './styles.css'
+import { initTheme } from './theme'
+
+initTheme()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -7,6 +7,12 @@ export const COMPACT_SIZE = { width: 380, height: 640 }
 export const FULL_SIZE = { width: 900, height: 900 }
 const COMPACT_KEY = 'english-tutor:compact'
 
+/** A newer version of the desktop app, published on GitHub Releases. */
+export interface AppUpdate {
+  version: string
+  notes: string | null
+}
+
 export function isDesktop(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 }
@@ -30,4 +36,14 @@ export async function hideWindow(): Promise<void> {
 /** Stops the tutor's containers (frees the RAM) and closes the app (desktop/src-tauri). */
 export async function shutDown(): Promise<void> {
   await invoke('shutdown')
+}
+
+/** null: up to date. Older desktop apps lack the command: treated as up to date. */
+export async function checkUpdate(): Promise<AppUpdate | null> {
+  return (await invoke<AppUpdate | null>('check_update')) ?? null
+}
+
+/** Downloads, installs and restarts the desktop app: it does not come back. */
+export async function installUpdate(): Promise<void> {
+  await invoke('install_update')
 }

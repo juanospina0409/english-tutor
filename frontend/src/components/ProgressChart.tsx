@@ -104,7 +104,7 @@ function Lines({ sessions, x, hover }: { sessions: SessionPoint[]; x: X; hover: 
         ))}
         {values.map((v, i) => v !== null && (
           <circle key={sessions[i].id} cx={x(i)} cy={y(v)} r={hover === i ? 5 : 4}
-            fill={s.color} stroke="#fff" strokeWidth={2} />
+            fill={s.color} strokeWidth={2} style={{ stroke: 'var(--surface)' }} />
         ))}
       </g>
     )
@@ -115,7 +115,7 @@ function EndLabels({ labels }: { labels: EndLabel[] }) {
   return labels.map((l) => (
     <g key={l.label} className="end-label">
       {Math.abs(l.labelY - l.y) > 1 && (
-        <line x1={l.x + 6} y1={l.y} x2={l.x + 14} y2={l.labelY} stroke="#8c959f" strokeWidth={1} />
+        <line x1={l.x + 6} y1={l.y} x2={l.x + 14} y2={l.labelY} strokeWidth={1} style={{ stroke: 'var(--fg-faint)' }} />
       )}
       <circle cx={l.x + 18} cy={l.labelY} r={3} fill={l.color} />
       <text x={l.x + 25} y={l.labelY} dy="0.32em">{l.label} {l.value}</text>

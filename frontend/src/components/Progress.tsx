@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { api } from '../api/client'
 import type { ErrorStat, GlossaryEntry, Progress, Scores, SessionReport } from '../types'
+import { useConfirm } from './ConfirmDialog'
 import { count, ProgressChart, SERIES } from './ProgressChart'
 
 const KIND_LABEL: Record<GlossaryEntry['kind'], string> = {
@@ -126,17 +127,24 @@ function useProgress() {
     }
   }, [version])
 
-  const remove = (id: string) => {
-    if (!window.confirm('¿Borrar esta sesión? Sale de la gráfica, los errores y el glosario.')) return
+  const { confirm, dialog } = useConfirm()
+  const remove = async (id: string) => {
+    const ok = await confirm({
+      title: '¿Borrar esta sesión?',
+      message: 'Sale de la gráfica, los errores y el glosario.',
+      confirmLabel: 'Borrar',
+      danger: true,
+    })
+    if (!ok) return
     api.discardSession(id)
       .then(() => setVersion((v) => v + 1))
       .catch(() => setFailed(true))
   }
-  return { progress, failed, version, remove }
+  return { progress, failed, version, remove, dialog }
 }
 
 export function ProgressPanel({ onListen }: { onListen?: (text: string) => void }) {
-  const { progress, failed, version, remove } = useProgress()
+  const { progress, failed, version, remove, dialog } = useProgress()
 
   if (failed) return <p className="muted">No se pudo cargar tu progreso.</p>
   if (!progress) return null
@@ -146,6 +154,7 @@ export function ProgressPanel({ onListen }: { onListen?: (text: string) => void 
   return (
     <section className="progress">
       <h2>Tu progreso</h2>
+      {dialog}
       <ProgressChart sessions={progress.sessions} onDelete={remove} />
       <p className="note">{ESTIMATE_NOTE}</p>
       {progress.recurring.length > 0 && (

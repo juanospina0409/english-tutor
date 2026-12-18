@@ -94,16 +94,19 @@ Todo arranca con Docker Compose. Los detalles internos están en [docs/TECNICO.m
 
 ### App de escritorio en Windows (recomendada)
 Una ventana flotante sin navegador, siempre encima de las demás, que se arrastra desde su barra de título:
-- **Botones de la barra:** ⤢/⤡ cambia entre la vista compacta (solo la conversación) y la completa (con tu progreso), **–** oculta la ventana y **⏻** apaga: detiene el tutor, libera la memoria y cierra la app.
+- **Botones de la barra:** ☾/☀ cambia entre modo oscuro y claro, ⤢/⤡ entre la vista compacta (solo la conversación) y la completa (con tu progreso), **–** oculta la ventana y **⏻** apaga: detiene el tutor, libera la memoria y cierra la app.
 - **Icono en la bandeja:** un clic muestra u oculta la ventana; con el botón derecho, *Apagar English Tutor* hace lo mismo que ⏻. **Ctrl+Shift+E** también la muestra u oculta.
 - **Arranca Docker sola** al abrirse y muestra «Iniciando…» hasta que la app responde. Usa Docker Desktop si está instalado y, si no, Docker dentro de WSL2.
+- **Se actualiza sola:** al abrirse busca versiones nuevas en [GitHub Releases](https://github.com/juanospina0409/english-tutor/releases) y, si hay una, muestra un aviso con el botón *Actualizar*. Las versiones van firmadas: la app no instala nada que no venga firmado por el proyecto.
 - **Es solo la ventana:** el tutor sigue corriendo en Docker desde la carpeta del proyecto. Por eso, en cada equipo donde la uses hace falta haber hecho antes la [instalación](#instalación) (Docker, el proyecto clonado y su `.env`).
 
-**Instalarla.** El instalador se compila en Docker, así que no hace falta instalar nada en Windows. Desde la carpeta del proyecto, en WSL:
+**Instalarla.** Descarga el instalador (`…_x64-setup.exe`) de la [última versión](https://github.com/juanospina0409/english-tutor/releases/latest), ábrelo con doble clic y después abre la app desde el menú Inicio. Se instala para tu usuario, sin permisos de administrador.
+
+**Compilarla tú (desarrollo).** El instalador también se compila en Docker, sin instalar nada en Windows. Desde la carpeta del proyecto, en WSL:
 ```bash
 docker compose --profile desktop-build run --build --rm desktop-build
 ```
-El instalador queda en `desktop/dist/` (`English Tutor_<versión>_x64-setup.exe`). Ábrelo con doble clic y después abre la app desde el menú Inicio. La primera compilación tarda unos 15 minutos y la imagen ocupa unos 3 GB; las siguientes reutilizan la caché. Tauri considera experimental compilar para Windows desde Linux: si falla, la alternativa es compilar en Windows con Rust y Visual Studio Build Tools (`cd desktop && npm install && npm run build`).
+El instalador queda en `desktop/dist/`. La primera compilación tarda unos 15 minutos y la imagen ocupa unos 3 GB; las siguientes reutilizan la caché. Tauri considera experimental compilar para Windows desde Linux: si falla, la alternativa es compilar en Windows con Rust y Visual Studio Build Tools (`cd desktop && npm install && npx tauri build --config src-tauri/tauri.local.conf.json`). Cómo publicar una versión nueva para todos: [RELEASING.md](RELEASING.md).
 
 **Cómo le llegan tus cambios.** La app instalada es solo la ventana: la interfaz y el backend salen de Docker, que lee el código de esta carpeta.
 
@@ -112,9 +115,9 @@ El instalador queda en `desktop/dist/` (`English Tutor_<versión>_x64-setup.exe`
 | La interfaz (`frontend/`) | Nada: el cambio aparece solo en la ventana abierta |
 | El backend (`backend/`) | `docker compose restart backend` |
 | Dependencias o migraciones | `docker compose up -d --build` |
-| La app de escritorio (`desktop/`: ventana, bandeja, atajo, icono) | Sube la versión en `desktop/src-tauri/tauri.conf.json` y `Cargo.toml`, vuelve a generar el instalador y ejecútalo: se instala encima y conserva tu configuración |
+| La app de escritorio (`desktop/`: ventana, bandeja, atajo, icono) | Publica una versión ([RELEASING.md](RELEASING.md)): las apps instaladas la ofrecen solas. Para probarla antes, genera el instalador y ejecútalo: se instala encima y conserva tu configuración |
 
-**En otro equipo.** Haz allí la instalación (pasos 1 a 3, y `docker compose up -d --build` la primera vez si quieres seguir el avance), ejecuta el mismo instalador y abre la app. La primera vez te pedirá **elegir la carpeta del proyecto** y la recordará. Se guarda en `%APPDATA%\local.englishtutor.desktop\config.json`: si mueves la carpeta, la app te la volverá a pedir. Si Docker está dentro de una distribución de WSL que no es la predeterminada, añade ahí `"wsl_distro": "Ubuntu"` (o el nombre de la tuya).
+**En otro equipo.** Haz allí la instalación (pasos 1 a 3, y `docker compose up -d --build` la primera vez si quieres seguir el avance), instala la app desde Releases y ábrela. La primera vez te pedirá **elegir la carpeta del proyecto** y la recordará. Se guarda en `%APPDATA%\local.englishtutor.desktop\config.json`: si mueves la carpeta, la app te la volverá a pedir. Si Docker está dentro de una distribución de WSL que no es la predeterminada, añade ahí `"wsl_distro": "Ubuntu"` (o el nombre de la tuya).
 
 ### Acceso directo con Edge (alternativa)
 Si no quieres instalar la app de escritorio, hay un lanzador que abre la app en una ventana de Edge sin barra de direcciones (Windows con Docker dentro de WSL2):
@@ -192,7 +195,8 @@ docker compose exec -T db sh -c 'pg_restore --clean --if-exists -U "$POSTGRES_US
 | En manos libres te corta al pensar | Sube `VAD_SILENCE_MS`, por ejemplo a `1800` |
 | El indicador de arriba dice «💻 Local» y las respuestas tardan | La nube no está configurada o agotó su cuota. `docker compose logs backend` dice por qué (`gemini unavailable (quota, …)`) |
 | La tarjeta no trae pronunciación | El perfil `pronunciation` no está activo, o la exportación falló: `docker compose logs phonemes` |
-| Windows avisa «Windows protegió su PC» al instalar la app de escritorio | El instalador no está firmado: pulsa *Más información* → *Ejecutar de todas formas* |
+| Windows avisa «Windows protegió su PC» al instalar la app de escritorio | El instalador no lleva firma de código de Windows (es de pago): pulsa *Más información* → *Ejecutar de todas formas*. Descárgalo solo de la página de Releases del proyecto |
+| La app de escritorio no ofrece la versión nueva | Busca al abrirse: ciérrala con ⏻ y vuelve a abrirla. Necesita internet; si sigue sin ofrecerla, descarga el instalador de Releases y ejecútalo encima |
 | La app de escritorio dice «No se pudo iniciar Docker» | Con Docker Desktop, ábrelo y espera a que esté en marcha. Con Docker en WSL, comprueba `docker compose ps` dentro de WSL; si tu distribución con Docker no es la predeterminada, ponla en `config.json` (`"wsl_distro"`) |
 | La app de escritorio pide elegir la carpeta, o dice que falta `.env` | Elige la carpeta raíz del proyecto (la que tiene `docker-compose.yml`). Si es un equipo nuevo, haz antes los pasos 1 a 3 de la instalación |
 | Todo va lento | Comprueba la RAM libre. Con poca memoria, quita `COMPOSE_PROFILES=pronunciation` o usa una clave de nube, que evita cargar el modelo local |

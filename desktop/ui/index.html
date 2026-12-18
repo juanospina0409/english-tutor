@@ -2,6 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
 <title>English Tutor</title>
 <style>
   html, body { height: 100%; margin: 0; background: transparent; }
@@ -20,6 +21,13 @@
   button { font: inherit; padding: 8px 14px; border: none; border-radius: 8px; cursor: pointer;
            background: #2f6feb; color: #fff; justify-self: center; }
   [hidden] { display: none !important; }
+  /* Dark: the system's, or the one chosen in the app (the window's theme, main.rs). */
+  @media (prefers-color-scheme: dark) {
+    body { color: #e6edf3; }
+    .card { background: #161b22; border-color: #3d444d; }
+    .hint { color: #9198a1; }
+    .spinner { border-color: #30363d; border-top-color: #2f6feb; }
+  }
 </style>
 </head>
 <body>
