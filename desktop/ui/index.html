@@ -62,7 +62,7 @@
   async function start() {
     failed = false
     starting = true
-    show('Iniciando…', 'Arrancando Docker. La primera vez en un equipo descarga unos 6 GB y puede tardar entre 15 y 30 minutos.')
+    show('Iniciando…', 'Arrancando Docker (si Docker Desktop está cerrado, se abre solo; puede tardar unos minutos). La primera vez en un equipo descarga unos 6 GB y puede tardar entre 15 y 30 minutos.')
     try {
       await invoke('start_backend')
       startedOk = Date.now()

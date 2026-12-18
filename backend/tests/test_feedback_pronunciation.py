@@ -98,3 +98,33 @@ def test_prefetch_without_a_model_does_nothing(tmp_path):
     recognizer = PhonemeRecognizer(tmp_path, threads=1, idle_unload_s=60)
     recognizer.prefetch()
     assert not recognizer.loaded and recognizer._timer is None  # noqa: SLF001
+
+
+def test_two_sessions_never_analyse_audio_at_the_same_time(tmp_path):
+    import threading
+    import time
+
+    import numpy as np
+
+    from app.feedback.recognizer import PhonemeRecognizer
+
+    running, most = 0, 0
+
+    class Session:
+        def run(self, _outputs, _inputs):
+            nonlocal running, most
+            running += 1
+            most = max(most, running)
+            time.sleep(0.05)
+            running -= 1
+            return [np.zeros((1, 1, 1))]
+
+    recognizer = PhonemeRecognizer(tmp_path, threads=1, idle_unload_s=0)
+    recognizer._session = Session()  # noqa: SLF001 - pretend it is loaded
+    audio = np.ones(16000, dtype=np.float32)
+    threads = [threading.Thread(target=recognizer.recognize, args=(audio,)) for _ in range(3)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert most == 1

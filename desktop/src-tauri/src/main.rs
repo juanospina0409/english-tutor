@@ -1,30 +1,37 @@
 //! English Tutor as a floating window: always on top, frameless and draggable, shown and
 //! hidden from the tray icon or Ctrl+Shift+E. The app itself runs in Docker from the
-//! project folder: this program starts it (`docker compose up -d`) with Docker Desktop or,
-//! without it, Docker inside WSL, and shows http://127.0.0.1:5173.
+//! project folder: this program starts it (`docker compose up -d`) with Docker Desktop, which
+//! it opens if needed, or, without it, Docker inside WSL, and shows http://127.0.0.1:5173.
 //! New versions come from GitHub Releases, signed (tauri-plugin-updater; see RELEASING.md).
 
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod paths;
+
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, State, Theme, WebviewWindow, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
-use tauri_plugin_global_shortcut::ShortcutState;
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tauri_plugin_window_state::StateFlags;
+
+use paths::{config_folders, docker_desktop_for, docker_hint, is_project, strip_verbatim, to_windows};
 
 const APP_ORIGIN: &str = "http://127.0.0.1:5173";
 const SHORTCUT: &str = "ctrl+shift+e";
 /// CREATE_NO_WINDOW: run docker / wsl.exe without flashing a console.
 #[cfg(windows)]
 const NO_WINDOW: u32 = 0x0800_0000;
+/// How long Docker Desktop may take to start.
+const DOCKER_START: Duration = Duration::from_secs(180);
 
 /// %APPDATA%\local.englishtutor.desktop\config.json
 #[derive(Serialize, Deserialize, Default)]
@@ -72,48 +79,28 @@ fn save_config(app: &AppHandle, config: &Config) {
     }
 }
 
-fn is_project(path: &Path) -> bool {
-    path.join("docker-compose.yml").is_file()
+/// The project folder the learner chose or the app found before, if it is still there.
+fn saved_folder(app: &AppHandle) -> Option<PathBuf> {
+    load_config(app).repo.as_deref().map(to_windows).filter(|r| is_project(r))
 }
 
-/// /mnt/c/Users/me/english-tutor -> C:\Users\me\english-tutor; other paths unchanged.
-fn to_windows(path: &Path) -> PathBuf {
-    let text = path.to_string_lossy();
-    if let Some(rest) = text.strip_prefix("/mnt/") {
-        let (drive, tail) = rest.split_once('/').unwrap_or((rest, ""));
-        if drive.len() == 1 {
-            return PathBuf::from(format!("{}:\\{}", drive.to_uppercase(), tail.replace('/', "\\")));
-        }
-    }
-    path.to_path_buf()
-}
-
-/// canonicalize() gives \\?\C:\..., which wsl.exe --cd does not accept.
-fn strip_verbatim(path: PathBuf) -> PathBuf {
-    let text = path.to_string_lossy();
-    match text.strip_prefix(r"\\?\") {
-        Some(rest) => PathBuf::from(rest),
-        None => path,
-    }
-}
-
-/// The project folder: the one saved, else the one this was built from if it exists on
-/// this PC (it does not on another PC: then the learner chooses it).
-fn project_folder(app: &AppHandle) -> Option<PathBuf> {
-    let mut config = load_config(app);
-    if let Some(repo) = config.repo.as_deref().map(to_windows).filter(|r| is_project(r)) {
+/// The project folder: the saved one, else the one its containers were created from (first
+/// start, or the folder was moved). None: the learner chooses it.
+fn project_folder(app: &AppHandle, docker: &Docker) -> Option<PathBuf> {
+    if let Some(repo) = saved_folder(app) {
         return Some(repo);
     }
-    let built_from = [
-        option_env!("ENGLISH_TUTOR_REPO").filter(|r| !r.is_empty()).map(PathBuf::from),
-        Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")),
-    ];
-    let found = built_from
+    #[cfg_attr(not(debug_assertions), allow(unused_mut))]
+    let mut candidates = docker.project_folders();
+    // Development builds only: a path baked into a release exists on no other computer, and
+    // would make a local build work where the published one does not.
+    #[cfg(debug_assertions)]
+    candidates.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(".."));
+    let found = candidates
         .into_iter()
-        .flatten()
-        .map(|p| to_windows(&p))
         .map(|p| strip_verbatim(p.canonicalize().unwrap_or(p)))
         .find(|p| is_project(p))?;
+    let mut config = load_config(app);
     config.repo = Some(found.clone());
     save_config(app, &config);
     Some(found)
@@ -129,59 +116,147 @@ fn hide_console(command: &mut Command) {
     let _ = command;
 }
 
-/// Docker Desktop puts docker.exe on the Windows PATH; Docker Engine inside WSL does not.
-fn docker_on_windows() -> bool {
-    let mut command = Command::new("docker");
-    command.arg("--version");
-    hide_console(&mut command);
-    command.output().map(|o| o.status.success()).unwrap_or(false)
+/// Where Docker runs on this computer.
+enum Docker {
+    /// docker.exe (Docker Desktop).
+    Windows(PathBuf),
+    /// Docker Engine inside WSL: this distribution, or the default one.
+    Wsl(Option<String>),
 }
 
-/// `docker compose <args>` from the project folder. Err: what went wrong and what to do.
-fn compose(app: &AppHandle, repo: &Path, args: &[&str]) -> Result<(), String> {
-    let windows = docker_on_windows();
-    let mut command = if windows {
-        let mut c = Command::new("docker");
-        c.arg("compose").args(args).current_dir(repo);
-        c
-    } else {
-        let mut c = Command::new("wsl.exe");
-        if let Some(distro) = load_config(app).wsl_distro {
-            c.args(["-d", &distro]);
+impl Docker {
+    fn find(app: &AppHandle) -> Self {
+        match docker_exe() {
+            Some(exe) => Self::Windows(exe),
+            None => Self::Wsl(load_config(app).wsl_distro),
         }
-        c.arg("--cd").arg(repo);
-        c.args(["-e", "bash", "-lc", &format!("docker compose {}", args.join(" "))]);
-        c
-    };
-    hide_console(&mut command);
-    let output = command.output().map_err(|e| format!("No se pudo ejecutar Docker: {e}"))?;
-    if output.status.success() {
-        return Ok(());
     }
-    // wsl.exe writes its own errors in UTF-16.
-    let raw = &output.stderr;
-    let stderr = if raw.len() > 1 && raw[1] == 0 {
-        let wide: Vec<u16> = raw.chunks(2).map(|c| u16::from_le_bytes([c[0], *c.get(1).unwrap_or(&0)])).collect();
+
+    fn is_windows(&self) -> bool {
+        matches!(self, Self::Windows(_))
+    }
+
+    /// Runs `docker <args>`, from a folder if given. The args are fixed words: no quoting.
+    fn run(&self, folder: Option<&Path>, args: &[&str]) -> std::io::Result<Output> {
+        let mut command = match self {
+            Self::Windows(exe) => {
+                let mut c = Command::new(exe);
+                c.args(args);
+                if let Some(folder) = folder {
+                    c.current_dir(folder);
+                }
+                c
+            }
+            Self::Wsl(distro) => {
+                let mut c = Command::new("wsl.exe");
+                if let Some(distro) = distro {
+                    c.args(["-d", distro]);
+                }
+                if let Some(folder) = folder {
+                    c.arg("--cd").arg(folder);
+                }
+                c.args(["-e", "bash", "-lc", &format!("docker {}", args.join(" "))]);
+                c
+            }
+        };
+        hide_console(&mut command);
+        command.output()
+    }
+
+    fn answers(&self) -> bool {
+        self.run(None, &["info"]).is_ok_and(|o| o.status.success())
+    }
+
+    /// Opens Docker Desktop if it is closed and waits for it. Docker inside WSL starts with WSL.
+    fn ensure_running(&self) -> Result<(), String> {
+        let Self::Windows(exe) = self else { return Ok(()) };
+        if self.answers() {
+            return Ok(());
+        }
+        let closed = || docker_hint(true, "docker daemon").to_string();
+        let desktop = docker_desktop_for(exe).filter(|d| d.is_file()).ok_or_else(closed)?;
+        Command::new(desktop).spawn().map_err(|e| format!("No se pudo abrir Docker Desktop: {e}"))?;
+        let start = Instant::now();
+        while start.elapsed() < DOCKER_START {
+            std::thread::sleep(Duration::from_secs(3));
+            if self.answers() {
+                return Ok(());
+            }
+        }
+        Err(closed())
+    }
+
+    /// The folders the project's containers were created from.
+    fn project_folders(&self) -> Vec<PathBuf> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Project {
+            name: String,
+            config_files: String,
+        }
+        let Ok(output) = self.run(None, &["compose", "ls", "-a", "--format", "json"]) else {
+            return Vec::new();
+        };
+        serde_json::from_slice::<Vec<Project>>(&output.stdout)
+            .unwrap_or_default()
+            .iter()
+            .filter(|p| p.name == "english-tutor")
+            .flat_map(|p| config_folders(&p.config_files))
+            .collect()
+    }
+}
+
+/// docker.exe from the PATH or, if this session predates its installation, from its folder.
+fn docker_exe() -> Option<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let installed = [("ProgramFiles", r"Docker\Docker"), ("LOCALAPPDATA", r"Programs\DockerDesktop")]
+        .into_iter()
+        .filter_map(|(var, dir)| Some(PathBuf::from(std::env::var_os(var)?).join(dir).join(r"resources\bin")));
+    std::env::split_paths(&path)
+        .filter(|dir| dir.is_absolute())
+        .chain(installed)
+        .map(|dir| dir.join("docker.exe"))
+        .find(|exe| exe.is_file())
+}
+
+/// wsl.exe writes its own errors in UTF-16.
+fn decode(raw: &[u8]) -> String {
+    if raw.len() > 1 && raw[1] == 0 {
+        let wide: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         String::from_utf16_lossy(&wide)
     } else {
         String::from_utf8_lossy(raw).into_owned()
-    };
-    let tail: Vec<&str> = stderr.lines().filter(|l| !l.trim().is_empty()).rev().take(3).collect();
-    let tail = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
-    Err(format!("{}\n\n{tail}", docker_hint(windows, &stderr)))
+    }
 }
 
-fn docker_hint(windows: bool, stderr: &str) -> &'static str {
-    if windows {
-        "Abre Docker Desktop, espera a que diga que está en marcha y pulsa Reintentar."
-    } else if stderr.contains("execvpe") || stderr.contains("bash") {
-        "La distribución de WSL por defecto no tiene bash. Instala Docker Desktop, o pon en \
-         config.json la distribución que tiene Docker (\"wsl_distro\": \"Ubuntu\")."
-    } else if stderr.contains("not found") || stderr.contains("command") {
-        "No se encontró Docker. Instala Docker Desktop, o Docker dentro de WSL."
-    } else {
-        "Docker no pudo arrancar el tutor. Comprueba que Docker funciona y pulsa Reintentar."
+/// `docker compose <args>` from the project folder. Err: what went wrong and what to do; the
+/// whole output stays in start.log, next to config.json.
+fn compose(app: &AppHandle, docker: &Docker, repo: &Path, args: &[&str]) -> Result<(), String> {
+    let args = [&["compose"], args].concat();
+    let output = docker.run(Some(repo), &args).map_err(|e| format!("No se pudo ejecutar Docker: {e}"))?;
+    if output.status.success() {
+        return Ok(());
     }
+    // wsl.exe writes some of its errors to stdout.
+    let text = format!("{}\n{}", decode(&output.stdout), decode(&output.stderr));
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    let tail = lines[lines.len().saturating_sub(3)..].join("\n");
+    let mut message = format!("{}\n\n{tail}", docker_hint(docker.is_windows(), &text));
+    if let Some(log) = config_path(app).map(|p| p.with_file_name("start.log")) {
+        let place = if docker.is_windows() { "Docker Desktop" } else { "WSL" };
+        let report = format!(
+            "English Tutor {} | {place} | {}\ndocker {}: {}\n\n{text}",
+            app.package_info().version,
+            repo.display(),
+            args.join(" "),
+            output.status
+        );
+        let _ = std::fs::create_dir_all(log.parent().unwrap_or(Path::new(".")));
+        if std::fs::write(&log, report).is_ok() {
+            message.push_str(&format!("\n\nDetalle completo: {}", log.display()));
+        }
+    }
+    Err(message)
 }
 
 /// Called by the startup page: start whatever is stopped (idempotent). The page waits for
@@ -189,7 +264,9 @@ fn docker_hint(windows: bool, stderr: &str) -> &'static str {
 #[tauri::command]
 async fn start_backend(app: AppHandle) -> Result<(), StartError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let repo = project_folder(&app).ok_or_else(|| {
+        let docker = Docker::find(&app);
+        docker.ensure_running().map_err(|detail| StartError::new("docker", detail))?;
+        let repo = project_folder(&app, &docker).ok_or_else(|| {
             StartError::new(
                 "no_repo",
                 "Elige la carpeta del proyecto english-tutor (la que tiene docker-compose.yml). \
@@ -206,7 +283,7 @@ async fn start_backend(app: AppHandle) -> Result<(), StartError> {
                 ),
             ));
         }
-        compose(&app, &repo, &["up", "-d"]).map_err(|detail| StartError::new("docker", detail))
+        compose(&app, &docker, &repo, &["up", "-d"]).map_err(|detail| StartError::new("docker", detail))
     })
     .await
     .map_err(|e| StartError::new("docker", e.to_string()))?
@@ -226,7 +303,7 @@ async fn choose_repo(app: AppHandle) -> Result<String, StartError> {
         if !is_project(&picked) {
             return Err(StartError::new(
                 "no_repo",
-                format!("{} no tiene docker-compose.yml. Elige la carpeta raíz del proyecto.", picked.display()),
+                format!("{} no es la carpeta de english-tutor. Elige la que contiene su docker-compose.yml.", picked.display()),
             ));
         }
         let mut config = load_config(&app);
@@ -245,8 +322,8 @@ fn shut_down(app: &AppHandle) {
     }
     let handle = app.clone();
     std::thread::spawn(move || {
-        if let Some(repo) = project_folder(&handle) {
-            let _ = compose(&handle, &repo, &["stop"]);
+        if let Some(repo) = saved_folder(&handle) {
+            let _ = compose(&handle, &Docker::find(&handle), &repo, &["stop"]);
         }
         handle.exit(0);
     });
@@ -418,8 +495,6 @@ fn main() {
         )
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_shortcuts([SHORTCUT])
-                .expect("valid shortcut")
                 .with_handler(|app, _shortcut, event| {
                     if event.state == ShortcutState::Pressed {
                         main_window(app).iter().for_each(toggle);
@@ -441,6 +516,8 @@ fn main() {
         .setup(|app| {
             let handle = app.handle();
             build_tray(handle)?;
+            // Another program may own the shortcut: the app still opens, and the tray icon works.
+            let _ = handle.global_shortcut().register(SHORTCUT);
             apply_theme(handle, load_config(handle).theme.as_deref());
             if let Some(window) = main_window(handle) {
                 allow_microphone(&window);

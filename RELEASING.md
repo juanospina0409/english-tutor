@@ -43,6 +43,10 @@ lo que viene **firmado con la clave del proyecto**. Este documento es para quien
 
 ## Cada versión
 
+**Antes de etiquetar,** prueba el instalador local como en un equipo ajeno: cierra la app con ⏻,
+aparta `%APPDATA%\local.englishtutor.desktop\config.json` y ábrela. Pruébalo también en un equipo con
+Docker Desktop cerrado.
+
 1. Con los cambios ya en `main` y el árbol limpio, desde la raíz del proyecto (Git Bash o WSL):
    ```bash
    scripts/release.sh 0.2.0
@@ -53,7 +57,7 @@ lo que viene **firmado con la clave del proyecto**. Este documento es para quien
    actualizador ignora las iguales o menores.
 
 2. La etiqueta lanza [Release desktop app](.github/workflows/release-desktop.yml) (unos 15-20
-   minutos la primera vez). Compila en Windows, firma y crea un **borrador** de release con:
+   minutos la primera vez). Pasa las pruebas, compila en Windows, firma y crea un **borrador** de release con:
    - `English.Tutor_0.2.0_x64-setup.exe`: el instalador.
    - `….exe.sig`: su firma.
    - `latest.json`: lo que consultan las apps instaladas.

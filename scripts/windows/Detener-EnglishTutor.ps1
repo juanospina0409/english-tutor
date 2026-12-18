@@ -4,11 +4,10 @@
 $ErrorActionPreference = 'Stop'
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$wslRoot = '/mnt/' + $root.Substring(0, 1).ToLower() + ($root.Substring(2) -replace '\\', '/')
 $shell = New-Object -ComObject WScript.Shell
 
 # One quoted string: Start-Process joins an argument array without quoting.
-$proc = Start-Process wsl.exe -ArgumentList "-e bash -lc `"cd '$wslRoot' && docker compose stop`"" `
+$proc = Start-Process wsl.exe -ArgumentList "--cd `"$root`" -e bash -lc `"docker compose stop`"" `
     -WindowStyle Hidden -Wait -PassThru
 if ($proc.ExitCode -eq 0) {
     [void]$shell.Popup('English Tutor se ha detenido.', 5, 'English Tutor', 64)

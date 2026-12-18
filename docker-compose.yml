@@ -2,6 +2,8 @@
 # First start downloads the models (several GB); see README.
 # Every port is bound to 127.0.0.1: the app has no login, so it must not be reachable
 # from other machines.
+# mem_limit caps each service (disk cache included) and memswap_limit = mem_limit gives it no
+# swap on top: together the app stays under ~12 GB. One-shot services have no cap.
 name: english-tutor
 
 x-backend-image: &backend-image
@@ -12,6 +14,8 @@ services:
   db:
     image: postgres:18
     restart: unless-stopped
+    mem_limit: 512m
+    memswap_limit: 512m
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-tutor}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example to .env)}
@@ -27,6 +31,8 @@ services:
   backup:
     image: postgres:18
     restart: unless-stopped
+    mem_limit: 256m
+    memswap_limit: 256m
     environment:
       PGHOST: db
       PGUSER: ${POSTGRES_USER:-tutor}
@@ -43,8 +49,12 @@ services:
   ollama:
     image: ollama/ollama:0.40.16
     restart: unless-stopped
+    mem_limit: ${OLLAMA_MEM_LIMIT:-5g}
+    memswap_limit: ${OLLAMA_MEM_LIMIT:-5g}
     environment:
       OLLAMA_KEEP_ALIVE: 30m
+      OLLAMA_MAX_LOADED_MODELS: 1           # after changing OLLAMA_MODEL the old one leaves RAM
+      OLLAMA_NUM_PARALLEL: 1                # each parallel request would reserve its own context
     volumes: [ollama:/root/.ollama]         # not published: only the backend talks to it
     healthcheck:
       test: ["CMD", "ollama", "list"]
@@ -96,6 +106,8 @@ services:
     # answering) and doubles their RAM. DEV_RELOAD=1 in .env turns it on for development.
     command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 $${DEV_RELOAD:+--reload}"]
     restart: unless-stopped
+    mem_limit: ${BACKEND_MEM_LIMIT:-5g}
+    memswap_limit: ${BACKEND_MEM_LIMIT:-5g}
     env_file: .env                          # API keys and settings, never committed
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-tutor}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-english_tutor}
@@ -116,6 +128,8 @@ services:
   frontend:
     build: ./frontend
     restart: unless-stopped
+    mem_limit: 1g
+    memswap_limit: 1g
     environment:
       API_TARGET: http://backend:8000
     ports: ["127.0.0.1:5173:5173"]
@@ -130,8 +144,6 @@ services:
   desktop-build:
     build: ./desktop
     profiles: ["desktop-build"]
-    environment:
-      ENGLISH_TUTOR_REPO: ${PWD:-}   # the repository's WSL path, baked in as the default
     command:
       - sh
       - -c

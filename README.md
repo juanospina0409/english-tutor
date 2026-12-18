@@ -37,8 +37,8 @@ Todo arranca con Docker Compose. Los detalles internos están en [docs/TECNICO.m
   - Linux: Docker Engine.
   - Windows: Docker Desktop, o Docker dentro de WSL2.
   - macOS: Docker Desktop.
-- **RAM:** 16 GB recomendados. Los modelos de voz ocupan unos 3,5 GB y el modelo local otros 3 GB mientras se usa. Para Docker Desktop, dale al menos 10 GB.
-- **Disco:** unos 25 GB libres. Las imágenes de Docker ocupan ~13 GB (solo la de Ollama, 8,5 GB) y los modelos ~6 GB.
+- **RAM:** 16 GB recomendados. Los modelos de voz ocupan entre 3 y 4 GB y el modelo local otros 4 GB mientras se usa. Docker necesita unos 10 GB disponibles; cómo ponerle un tope: [Limitar la RAM](#limitar-la-ram).
+- **Disco:** unos 25 GB libres. Las imágenes de Docker ocupan ~13 GB (solo la de Ollama, 8,5 GB) y los modelos ~6 GB. El proyecto y la app pueden estar en cualquier disco; las imágenes y los modelos van al disco de datos de Docker: [Instalar en otro disco](#instalar-en-otro-disco).
 - **No hace falta tarjeta gráfica:** todo corre en el procesador.
 - **Navegador:** Edge o Chrome. En Firefox el micrófono a 16 kHz no funciona igual. En Windows también puedes usar la [app de escritorio](#app-de-escritorio-en-windows-recomendada), sin navegador.
 - **Micrófono:** con audífonos funciona mejor el modo manos libres.
@@ -96,7 +96,7 @@ Todo arranca con Docker Compose. Los detalles internos están en [docs/TECNICO.m
 Una ventana flotante sin navegador, siempre encima de las demás, que se arrastra desde su barra de título:
 - **Botones de la barra:** ☾/☀ cambia entre modo oscuro y claro, ⤢/⤡ entre la vista compacta (solo la conversación) y la completa (con tu progreso), **–** oculta la ventana y **⏻** apaga: detiene el tutor, libera la memoria y cierra la app.
 - **Icono en la bandeja:** un clic muestra u oculta la ventana; con el botón derecho, *Apagar English Tutor* hace lo mismo que ⏻. **Ctrl+Shift+E** también la muestra u oculta.
-- **Arranca Docker sola** al abrirse y muestra «Iniciando…» hasta que la app responde. Usa Docker Desktop si está instalado y, si no, Docker dentro de WSL2.
+- **Arranca Docker sola** al abrirse y muestra «Iniciando…» hasta que la app responde. Usa Docker Desktop si está instalado (si está cerrado, lo abre) y, si no, Docker dentro de WSL2.
 - **Se actualiza sola:** al abrirse busca versiones nuevas en [GitHub Releases](https://github.com/juanospina0409/english-tutor/releases) y, si hay una, muestra un aviso con el botón *Actualizar*. Las versiones van firmadas: la app no instala nada que no venga firmado por el proyecto.
 - **Es solo la ventana:** el tutor sigue corriendo en Docker desde la carpeta del proyecto. Por eso, en cada equipo donde la uses hace falta haber hecho antes la [instalación](#instalación) (Docker, el proyecto clonado y su `.env`).
 
@@ -117,7 +117,7 @@ El instalador queda en `desktop/dist/`. La primera compilación tarda unos 15 mi
 | Dependencias o migraciones | `docker compose up -d --build` |
 | La app de escritorio (`desktop/`: ventana, bandeja, atajo, icono) | Publica una versión ([RELEASING.md](RELEASING.md)): las apps instaladas la ofrecen solas. Para probarla antes, genera el instalador y ejecútalo: se instala encima y conserva tu configuración |
 
-**En otro equipo.** Haz allí la instalación (pasos 1 a 3, y `docker compose up -d --build` la primera vez si quieres seguir el avance), instala la app desde Releases y ábrela. La primera vez te pedirá **elegir la carpeta del proyecto** y la recordará. Se guarda en `%APPDATA%\local.englishtutor.desktop\config.json`: si mueves la carpeta, la app te la volverá a pedir. Si Docker está dentro de una distribución de WSL que no es la predeterminada, añade ahí `"wsl_distro": "Ubuntu"` (o el nombre de la tuya).
+**En otro equipo.** Haz allí la instalación (pasos 1 a 3, y `docker compose up -d --build` la primera vez si quieres seguir el avance), instala la app desde Releases y ábrela. Si ya arrancaste el tutor en ese equipo, la app encuentra sola la carpeta del proyecto; si no, te pedirá **elegirla** y la recordará en `%APPDATA%\local.englishtutor.desktop\config.json`. Si Docker está dentro de una distribución de WSL que no es la predeterminada, añade ahí `"wsl_distro": "Ubuntu"` (o el nombre de la tuya).
 
 ### Acceso directo con Edge (alternativa)
 Si no quieres instalar la app de escritorio, hay un lanzador que abre la app en una ventana de Edge sin barra de direcciones (Windows con Docker dentro de WSL2):
@@ -157,6 +157,8 @@ Todo se ajusta en `.env`. Tras cambiarlo, ejecuta `docker compose up -d`.
 | `GROQ_API_KEY`, `GROQ_MODEL` | vacía, `llama-3.3-70b-versatile` | Tutor y transcripción en la nube con Groq |
 | `STT_CLOUD_ENABLED` | `true` | Con `false`, Groq solo hace de tutor y tu voz se transcribe en local |
 | `OLLAMA_MODEL` | `gemma3:4b` | Modelo local de respaldo |
+| `OLLAMA_MEM_LIMIT` | `5g` | RAM máxima del modelo local. Súbela si eliges un modelo más grande |
+| `BACKEND_MEM_LIMIT` | `5g` | RAM máxima del backend y los modelos de voz |
 | `COMPOSE_PROFILES` | `pronunciation` | Quítala para no instalar la evaluación de pronunciación |
 | `STT_FINAL_MODEL` | `small.en` | Whisper para el texto final. `base.en` es más rápido y menos preciso |
 | `STT_MODEL` | `base.en` | Whisper para el texto en vivo |
@@ -167,6 +169,25 @@ Todo se ajusta en `.env`. Tras cambiarlo, ejecuta `docker compose up -d`.
 | `PGDATA_VOLUME` | `english-tutor_pgdata` | Volumen de la base de datos, por si quieres reutilizar uno existente |
 
 Los nombres de los modelos de la nube cambian con el tiempo: revísalos en la consola de cada proveedor.
+
+### Limitar la RAM
+Los contenedores ya tienen tope: 5 GB el modelo local, 5 GB el backend y menos de 2 GB el resto. Si en el Administrador de tareas **VmmemWSL** (o Vmmem) ocupa mucho más, es la máquina virtual de WSL: sin límite, Windows le da hasta la mitad de la RAM del equipo, la comparten todos tus proyectos de Docker y parte se queda como caché de disco. Para limitarla, desde la carpeta del proyecto:
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\windows\Limitar-RAM.ps1
+```
+Pone `memory=10GB` (otro valor: `-GB 12`) y la devolución de memoria sin uso en `%USERPROFILE%\.wslconfig`. Respeta lo que ya tengas y guarda una copia. Afecta a todo WSL. Para aplicarlo, guarda tu trabajo, ejecuta `wsl --shutdown` y vuelve a abrir Docker. Con menos de 10 GB, usa una clave de nube o quita la pronunciación.
+
+Si instalaste Ollama aparte (en Windows o en WSL), es otro servidor con sus propios modelos: English Tutor no lo usa y, si otro programa carga un modelo en él, su memoria se suma.
+
+### Instalar en otro disco
+| Qué | Dónde queda | Cómo cambiarlo |
+|---|---|---|
+| El proyecto | Donde lo clones, en cualquier disco | Mueve la carpeta y elígela en la app si te la pide |
+| La app de escritorio | `%LOCALAPPDATA%\English Tutor` | Elige otra carpeta en el instalador |
+| Configuración de la app | `%APPDATA%\local.englishtutor.desktop` (unos KB) | Siempre en tu perfil de Windows |
+| Imágenes, modelos y base de datos (~20 GB) | El disco de datos de Docker, normalmente `C:` | Docker Desktop: *Settings → Resources → Advanced → Disk image location*. Docker en WSL: `wsl --manage <distro> --move D:\wsl` |
+
+Con Docker dentro de WSL, un disco externo conectado después de arrancar WSL no se ve hasta ejecutar `wsl --shutdown`.
 
 ## Privacidad y seguridad
 - **No tiene usuarios ni contraseña de acceso.** Por eso todos los puertos se publican solo en `127.0.0.1` y nadie más en tu red puede abrirla. No cambies los puertos a `0.0.0.0` ni la expongas a internet.
@@ -197,8 +218,10 @@ docker compose exec -T db sh -c 'pg_restore --clean --if-exists -U "$POSTGRES_US
 | La tarjeta no trae pronunciación | El perfil `pronunciation` no está activo, o la exportación falló: `docker compose logs phonemes` |
 | Windows avisa «Windows protegió su PC» al instalar la app de escritorio | El instalador no lleva firma de código de Windows (es de pago): pulsa *Más información* → *Ejecutar de todas formas*. Descárgalo solo de la página de Releases del proyecto |
 | La app de escritorio no ofrece la versión nueva | Busca al abrirse: ciérrala con ⏻ y vuelve a abrirla. Necesita internet; si sigue sin ofrecerla, descarga el instalador de Releases y ejecútalo encima |
-| La app de escritorio dice «No se pudo iniciar Docker» | Con Docker Desktop, ábrelo y espera a que esté en marcha. Con Docker en WSL, comprueba `docker compose ps` dentro de WSL; si tu distribución con Docker no es la predeterminada, ponla en `config.json` (`"wsl_distro"`) |
+| La app de escritorio dice «No se pudo iniciar Docker» | El mensaje dice qué hacer, y la salida completa queda en `%APPDATA%\local.englishtutor.desktop\start.log`. Con Docker Desktop, ábrelo y espera a que esté en marcha. Con Docker en WSL, comprueba `docker compose ps` dentro de WSL; si tu distribución con Docker no es la predeterminada, ponla en `config.json` (`"wsl_distro"`) |
 | La app de escritorio pide elegir la carpeta, o dice que falta `.env` | Elige la carpeta raíz del proyecto (la que tiene `docker-compose.yml`). Si es un equipo nuevo, haz antes los pasos 1 a 3 de la instalación |
+| VmmemWSL ocupa demasiada RAM | [Limitar la RAM](#limitar-la-ram) |
+| El modelo local falla tras cambiar `OLLAMA_MODEL` | No cabe en su tope: sube `OLLAMA_MEM_LIMIT` |
 | Todo va lento | Comprueba la RAM libre. Con poca memoria, quita `COMPOSE_PROFILES=pronunciation` o usa una clave de nube, que evita cargar el modelo local |
 
 ## Desarrollo

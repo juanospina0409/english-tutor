@@ -5,7 +5,6 @@
 $ErrorActionPreference = 'Stop'
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$wslRoot = '/mnt/' + $root.Substring(0, 1).ToLower() + ($root.Substring(2) -replace '\\', '/')
 $appUrl = 'http://127.0.0.1:5173/'
 $starting = ([Uri](Join-Path $PSScriptRoot 'starting.html')).AbsoluteUri + '?app=' + [Uri]::EscapeDataString($appUrl)
 
@@ -20,8 +19,8 @@ try {
     # Idempotent: starts whatever is stopped, leaves running containers alone.
     $log = Join-Path $env:TEMP 'english-tutor-start.log'
     # One quoted string: Start-Process joins an argument array without quoting, and bash
-    # would get only "cd" as its command.
-    $proc = Start-Process wsl.exe -ArgumentList "-e bash -lc `"cd '$wslRoot' && docker compose up -d`"" `
+    # would get only "docker" as its command. --cd takes the Windows path, on any drive.
+    $proc = Start-Process wsl.exe -ArgumentList "--cd `"$root`" -e bash -lc `"docker compose up -d`"" `
         -WindowStyle Hidden -Wait -PassThru -RedirectStandardError $log
     if ($proc.ExitCode -ne 0) {
         $detail = (Get-Content $log -Tail 5 -ErrorAction SilentlyContinue) -join "`n"

@@ -47,6 +47,10 @@ jobs:
         working-directory: desktop
         run: npm ci --no-fund --no-audit
 
+      - name: Test
+        working-directory: desktop/src-tauri
+        run: cargo test --locked
+
       - name: Build, sign and publish
         uses: tauri-apps/tauri-action@v0
         env:

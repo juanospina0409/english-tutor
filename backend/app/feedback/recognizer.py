@@ -37,6 +37,9 @@ class PhonemeRecognizer:
         self._threads = threads
         self._idle_unload_s = idle_unload_s
         self._lock = threading.Lock()
+        # One analysis at a time: each run reserves its own buffers (they grow with the audio),
+        # so two voice sessions at once would multiply them.
+        self._running = threading.Lock()
         self._session: Any = None
         self._vocab: dict[int, str] = {}
         self._last_used = 0.0
@@ -62,6 +65,9 @@ class PhonemeRecognizer:
                 # half the cores, and do not busy-wait on the rest.
                 options.intra_op_num_threads = max(1, self._threads // 2)
                 options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+                # The arena never gives memory back: after one 30 s sentence the process kept
+                # 0.8 GB more. Without it 5 s of audio take the same, and 30 s ~2.5 s longer.
+                options.enable_cpu_mem_arena = False
                 # Measured: BASIC loads in 3 s and runs as fast as ALL, which takes 11 s to
                 # load. It matters because the model is reloaded after every idle period.
                 options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
@@ -107,7 +113,8 @@ class PhonemeRecognizer:
         session = self._acquire()  # a local reference: an unload cannot pull it away mid-run
         x = audio.astype(np.float32)
         x = (x - x.mean()) / np.sqrt(x.var() + 1e-7)
-        logits = session.run(None, {"input_values": x[None, :]})[0][0]
+        with self._running:
+            logits = session.run(None, {"input_values": x[None, :]})[0][0]
         self._last_used = time.monotonic()
         self._schedule_unload()
         return self._decode(logits.argmax(-1).tolist())
