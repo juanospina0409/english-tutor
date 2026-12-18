@@ -11,48 +11,98 @@
           border-radius: 12px; cursor: grab; user-select: none; }
   h1 { font-size: 1.15rem; margin: 0; }
   p { margin: 0; }
-  .hint { color: #59636e; font-size: 0.85rem; }
+  output { display: block; }
+  .hint { color: #59636e; font-size: 0.85rem; white-space: pre-line; overflow-wrap: anywhere; }
   .spinner { width: 36px; height: 36px; margin: 0 auto; border-radius: 50%;
              border: 4px solid #d8dee4; border-top-color: #2f6feb; animation: spin 0.9s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+  button { font: inherit; padding: 8px 14px; border: none; border-radius: 8px; cursor: pointer;
+           background: #2f6feb; color: #fff; justify-self: center; }
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <div class="card" data-tauri-drag-region>
   <h1 data-tauri-drag-region>English Tutor</h1>
-  <div class="spinner" aria-hidden="true"></div>
-  <p role="status" id="status">Iniciando…</p>
-  <p class="hint" id="hint">Arrancando WSL y Docker. Si el PC acaba de encenderse puede tardar un poco.</p>
+  <div class="spinner" id="spinner" aria-hidden="true"></div>
+  <output id="status">Iniciando…</output>
+  <p class="hint" id="hint"></p>
+  <button type="button" id="action" hidden></button>
 </div>
 <script>
   // Shown while Docker starts; the app replaces it as soon as it answers.
-  // A no-cors request resolves when the server responds and rejects while it is down.
+  // Rust (desktop/src-tauri/src/main.rs) starts Docker and says what went wrong, if anything.
   const APP = 'http://127.0.0.1:5173/'
-  const started = Date.now()
-  let failed = false
+  const invoke = (cmd) => window.__TAURI_INTERNALS__.invoke(cmd)
+  const $ = (id) => document.getElementById(id)
+  let starting = false   // docker compose up is running
+  let failed = false     // an error is shown: wait for the learner
+  let startedOk = 0      // when docker compose up finished
 
-  // Called from Rust when "docker compose up" fails.
-  window.showStartError = (detail) => {
-    failed = true
-    document.getElementById('status').textContent = 'No se pudo iniciar Docker en WSL.'
-    document.getElementById('hint').textContent = detail
+  function show(status, hint, button) {
+    $('status').textContent = status
+    $('hint').textContent = hint
+    $('spinner').hidden = Boolean(button)
+    $('action').hidden = !button
+    if (button) {
+      $('action').textContent = button.label
+      $('action').onclick = button.run
+    }
   }
 
+  async function start() {
+    failed = false
+    starting = true
+    show('Iniciando…', 'Arrancando Docker. La primera vez en un equipo descarga unos 6 GB y puede tardar entre 15 y 30 minutos.')
+    try {
+      await invoke('start_backend')
+      startedOk = Date.now()
+      show('Iniciando…', 'Docker está en marcha. Esperando a que la app responda.')
+    } catch (error) {
+      showError(error)
+    } finally {
+      starting = false
+    }
+  }
+
+  function showError(error) {
+    failed = true
+    const detail = (error && error.detail) || String(error)
+    if (error && error.kind === 'no_repo') {
+      show('¿Dónde está el proyecto?', detail, { label: 'Elegir carpeta…', run: choose })
+    } else if (error && error.kind === 'no_env') {
+      show('Falta configurar el proyecto', detail, { label: 'Reintentar', run: start })
+    } else {
+      show('No se pudo iniciar Docker', detail, { label: 'Reintentar', run: start })
+    }
+  }
+
+  async function choose() {
+    try {
+      await invoke('choose_repo')
+      start()
+    } catch (error) {
+      if (!error || error.kind !== 'cancelled') showError(error)
+    }
+  }
+
+  // A no-cors request resolves when the server responds and rejects while it is down.
   async function check() {
-    if (failed) return
     try {
       await fetch(APP, { mode: 'no-cors', cache: 'no-store' })
       location.replace(APP)
+      return
     } catch {
-      if ((Date.now() - started) / 1000 > 180) {
-        document.getElementById('status').textContent =
-          'La app no responde tras 3 minutos. Sal desde el icono de la bandeja y vuelve a abrirla.'
-        return
+      if (!failed && !starting && startedOk && Date.now() - startedOk > 180000) {
+        show('La app no responde', 'Docker arrancó, pero la app no responde tras 3 minutos. Mira los registros con «docker compose logs backend frontend».', { label: 'Reintentar', run: start })
+        failed = true
       }
-      setTimeout(check, 1000)
     }
+    setTimeout(check, 1000)
   }
+
+  start()
   check()
 </script>
 </body>

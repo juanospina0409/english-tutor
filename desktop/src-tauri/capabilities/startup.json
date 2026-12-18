@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "startup",
-  "description": "The bundled 'Iniciando...' page: it can only be dragged.",
+  "description": "The bundled 'Iniciando...' page: drag the window, start Docker and choose the project folder.",
   "windows": ["main"],
-  "permissions": ["core:window:allow-start-dragging"]
+  "permissions": ["core:window:allow-start-dragging", "allow-start-backend", "allow-choose-repo"]
 }

@@ -96,7 +96,8 @@ Todo arranca con Docker Compose. Los detalles internos están en [docs/TECNICO.m
 Una ventana flotante sin navegador, siempre encima de las demás, que se arrastra desde su barra de título:
 - **Botones de la barra:** ⤢/⤡ cambia entre la vista compacta (solo la conversación) y la completa (con tu progreso), **–** oculta la ventana y **⏻** apaga: detiene el tutor, libera la memoria y cierra la app.
 - **Icono en la bandeja:** un clic muestra u oculta la ventana; con el botón derecho, *Apagar English Tutor* hace lo mismo que ⏻. **Ctrl+Shift+E** también la muestra u oculta.
-- **Arranca Docker sola** al abrirse y muestra «Iniciando…» hasta que la app responde. El backend sigue en Docker dentro de WSL2 (Ubuntu como distribución por defecto).
+- **Arranca Docker sola** al abrirse y muestra «Iniciando…» hasta que la app responde. Usa Docker Desktop si está instalado y, si no, Docker dentro de WSL2.
+- **Es solo la ventana:** el tutor sigue corriendo en Docker desde la carpeta del proyecto. Por eso, en cada equipo donde la uses hace falta haber hecho antes la [instalación](#instalación) (Docker, el proyecto clonado y su `.env`).
 
 **Instalarla.** El instalador se compila en Docker, así que no hace falta instalar nada en Windows. Desde la carpeta del proyecto, en WSL:
 ```bash
@@ -113,7 +114,7 @@ El instalador queda en `desktop/dist/` (`English Tutor_<versión>_x64-setup.exe`
 | Dependencias o migraciones | `docker compose up -d --build` |
 | La app de escritorio (`desktop/`: ventana, bandeja, atajo, icono) | Sube la versión en `desktop/src-tauri/tauri.conf.json` y `Cargo.toml`, vuelve a generar el instalador y ejecútalo: se instala encima y conserva tu configuración |
 
-La ruta del repositorio se guarda en `%APPDATA%\local.englishtutor.desktop\config.json`; cámbiala ahí si mueves la carpeta.
+**En otro equipo.** Haz allí la instalación (pasos 1 a 3, y `docker compose up -d --build` la primera vez si quieres seguir el avance), ejecuta el mismo instalador y abre la app. La primera vez te pedirá **elegir la carpeta del proyecto** y la recordará. Se guarda en `%APPDATA%\local.englishtutor.desktop\config.json`: si mueves la carpeta, la app te la volverá a pedir. Si Docker está dentro de una distribución de WSL que no es la predeterminada, añade ahí `"wsl_distro": "Ubuntu"` (o el nombre de la tuya).
 
 ### Acceso directo con Edge (alternativa)
 Si no quieres instalar la app de escritorio, hay un lanzador que abre la app en una ventana de Edge sin barra de direcciones (Windows con Docker dentro de WSL2):
@@ -192,7 +193,8 @@ docker compose exec -T db sh -c 'pg_restore --clean --if-exists -U "$POSTGRES_US
 | El indicador de arriba dice «💻 Local» y las respuestas tardan | La nube no está configurada o agotó su cuota. `docker compose logs backend` dice por qué (`gemini unavailable (quota, …)`) |
 | La tarjeta no trae pronunciación | El perfil `pronunciation` no está activo, o la exportación falló: `docker compose logs phonemes` |
 | Windows avisa «Windows protegió su PC» al instalar la app de escritorio | El instalador no está firmado: pulsa *Más información* → *Ejecutar de todas formas* |
-| La app de escritorio se queda en «Iniciando…» o dice «No se pudo iniciar Docker en WSL» | Comprueba que WSL y Docker funcionan (`docker compose ps` en WSL) y que la ruta de `%APPDATA%\local.englishtutor.desktop\config.json` es la del proyecto |
+| La app de escritorio dice «No se pudo iniciar Docker» | Con Docker Desktop, ábrelo y espera a que esté en marcha. Con Docker en WSL, comprueba `docker compose ps` dentro de WSL; si tu distribución con Docker no es la predeterminada, ponla en `config.json` (`"wsl_distro"`) |
+| La app de escritorio pide elegir la carpeta, o dice que falta `.env` | Elige la carpeta raíz del proyecto (la que tiene `docker-compose.yml`). Si es un equipo nuevo, haz antes los pasos 1 a 3 de la instalación |
 | Todo va lento | Comprueba la RAM libre. Con poca memoria, quita `COMPOSE_PROFILES=pronunciation` o usa una clave de nube, que evita cargar el modelo local |
 
 ## Desarrollo
