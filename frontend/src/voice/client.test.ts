@@ -75,6 +75,20 @@ describe('VoiceClient', () => {
     expect(socket.frames()).toBe(2)
   })
 
+  it('hands-free stays deaf while the tutor opens the conversation', async () => {
+    const { client, socket, frame, tick } = setup()
+    client.setMode('handsfree')
+    await client.setHandsFree(true)
+    socket.onmessage?.({ data: JSON.stringify({ type: 'opening' }) })
+    frame() // the tutor is preparing its first words
+    socket.onmessage?.({ data: JSON.stringify({ type: 'reply', text: 'Hi Ana!' }) })
+    frame()
+    socket.onmessage?.({ data: JSON.stringify({ type: 'audio_end' }) })
+    tick(ECHO_TAIL_MS)
+    frame()
+    expect(socket.frames()).toBe(1)
+  })
+
   it('paused hands-free sends nothing', async () => {
     const { client, socket, frame } = setup()
     client.setMode('handsfree')

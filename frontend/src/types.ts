@@ -6,6 +6,7 @@ export interface Session {
   scenario: Scenario
   custom_topic: string | null
   level: Level
+  focus: string | null
   started_at: string
 }
 
@@ -87,10 +88,21 @@ export interface ChatMessage {
   feedback?: Feedback
 }
 
+/** Mirrors backend app.conversation.profile.Profile: asked before the first session. */
+export interface Profile {
+  name: string
+  occupation: string
+  goal: string
+  situations: string
+  interests: string
+  struggles: string
+}
+
 export interface StartSessionInput {
   scenario: Scenario
   custom_topic?: string
   level: Level
+  focus?: string // "¿Qué quieres practicar hoy?"
 }
 
 export interface TranslateResponse {

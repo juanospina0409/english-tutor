@@ -1,6 +1,7 @@
 import type {
   GlossaryEntry,
   Progress,
+  Profile,
   ProviderStatus,
   Session,
   SessionReport,
@@ -41,6 +42,10 @@ export const api = {
     const response = await fetch(`/api/sessions/${sessionId}`, { method: 'DELETE' })
     if (!response.ok) throw new Error(`${response.status}: ${response.statusText}`)
   },
+  /** null until the learner answers the questions asked before the first session. */
+  profile: () => request<Profile | null>('/profile'),
+  saveProfile: (profile: Profile) =>
+    request<Profile>('/profile', { method: 'PUT', body: JSON.stringify(profile) }),
   progress: () => request<Progress>('/progress'),
   glossary: () => request<GlossaryEntry[]>('/glossary'),
   translate: (text: string) =>

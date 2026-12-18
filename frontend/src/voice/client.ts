@@ -149,7 +149,7 @@ export class VoiceClient {
       return
     }
     const event = JSON.parse(data) as ServerEvent
-    if (event.type === 'final') {
+    if (event.type === 'final' || event.type === 'opening') {
       this.busy = true
       this.replied = false
       this.deps.player.newReply()

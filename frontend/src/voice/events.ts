@@ -1,5 +1,5 @@
 import type { AppDispatch } from '../store'
-import { feedbackReceived, turnFailed, tutorReplied, userSaid } from '../store/practiceSlice'
+import { feedbackReceived, turnFailed, tutorFinished, tutorOpening, tutorReplied, userSaid } from '../store/practiceSlice'
 import { partialCleared, partialHeard, userSpeakingChanged } from '../store/voiceSlice'
 import type { ServerEvent } from './protocol'
 
@@ -10,6 +10,9 @@ export function dispatchServerEvent(dispatch: AppDispatch, event: ServerEvent): 
   switch (event.type) {
     case 'vad':
       dispatch(userSpeakingChanged(event.speaking))
+      break
+    case 'opening':
+      dispatch(tutorOpening())
       break
     case 'partial':
       dispatch(partialHeard(event.text))
@@ -28,11 +31,15 @@ export function dispatchServerEvent(dispatch: AppDispatch, event: ServerEvent): 
     case 'reply':
       dispatch(tutorReplied({ text: event.text, provider: event.provider, isLocal: event.is_local }))
       break
+    case 'audio_end':
+      // interrupted: the learner already spoke or typed over the tutor ("thinking" again)
+      if (!event.interrupted) dispatch(tutorFinished())
+      break
     case 'error':
       dispatch(partialCleared())
       dispatch(turnFailed(event.detail))
       break
     default:
-      break // mode and audio_end need no state change
+      break // mode needs no state change
   }
 }

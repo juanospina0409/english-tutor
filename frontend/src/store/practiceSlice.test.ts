@@ -13,7 +13,7 @@ import {
 } from './practiceSlice'
 
 const SESSION = {
-  id: 's1', scenario: 'travel', custom_topic: null, level: 'B1', started_at: '2026-01-01T00:00:00Z',
+  id: 's1', scenario: 'travel', custom_topic: null, level: 'B1', focus: null, started_at: '2026-01-01T00:00:00Z',
 }
 const CARD = {
   spoken: true, reviewed: true, grammar: [{ wrong: 'go', right: 'went', why: '' }],
@@ -56,6 +56,25 @@ describe('practice slice', () => {
     ])
     expect(state.provider).toEqual({ name: 'ollama', isLocal: true })
     expect(state.status).toBe('idle')
+  })
+
+  it('the tutor opens the session: thinking, then its first message', async () => {
+    const store = await started()
+    dispatchServerEvent(store.dispatch, { type: 'opening' })
+    expect(store.getState().practice.status).toBe('thinking')
+    dispatchServerEvent(store.dispatch, { ...REPLY, text: 'Hi Ana! Ready for the trip?' })
+    dispatchServerEvent(store.dispatch, { type: 'audio_end' })
+    const state = store.getState().practice
+    expect(state.messages.map((m) => [m.role, m.text])).toEqual([['assistant', 'Hi Ana! Ready for the trip?']])
+    expect(state.status).toBe('idle')
+  })
+
+  it('an opening with nothing to say ends when the audio ends', async () => {
+    const store = await started()
+    dispatchServerEvent(store.dispatch, { type: 'opening' })
+    dispatchServerEvent(store.dispatch, { type: 'audio_end' })
+    expect(store.getState().practice.status).toBe('idle')
+    expect(store.getState().practice.messages).toEqual([])
   })
 
   it('finishing a session waits for the report, then shows it until closed', async () => {

@@ -1,8 +1,13 @@
+import { useCallback } from 'react'
+
 import { ChatView } from './components/ChatView'
+import { Home } from './components/Home'
+import { TitleBar } from './components/TitleBar'
+import { useDesktop } from './desktop/useDesktop'
 import { MessageInput } from './components/MessageInput'
 import { ModeBadge } from './components/ModeBadge'
 import { PlaybackControls } from './components/PlaybackControls'
-import { SCENARIOS, ScenarioPicker } from './components/ScenarioPicker'
+import { SCENARIOS } from './components/ScenarioPicker'
 import { VoiceBar } from './components/VoiceBar'
 import { useProviderStatus } from './hooks/useProviderStatus'
 import { useAppDispatch, useAppSelector } from './store'
@@ -16,7 +21,7 @@ import {
   textSent,
   translateMessage,
 } from './store/practiceSlice'
-import { ProgressPanel, SessionReportView } from './components/Progress'
+import { SessionReportView } from './components/Progress'
 import type { VoiceClient } from './voice/client'
 import { useVoice } from './voice/useVoice'
 
@@ -93,6 +98,9 @@ export default function App() {
   const providers = useProviderStatus()
   const client = useVoice(session?.id)
   const listen = useListen()
+  const showError = useCallback((message: string) => dispatch(errorShown(message)), [dispatch])
+  const { desktop, compact, toggleCompact, hide, shutdown } = useDesktop(showError)
+  const badge = <ModeBadge provider={provider} status={providers} />
 
   let screen
   if (report) {
@@ -101,19 +109,22 @@ export default function App() {
     screen = <Practice client={client} />
   } else {
     screen = (
-      <div className="home">
-        <ScenarioPicker busy={status === 'starting'} onStart={(i) => dispatch(startSession(i))} />
-        <ProgressPanel onListen={listen} />
-      </div>
+      <Home starting={status === 'starting'} onStart={(i) => dispatch(startSession(i))}
+        onListen={listen} onError={showError} compact={compact} />
     )
   }
 
   return (
-    <main className="app">
-      <header>
-        <h1>English Tutor</h1>
-        <ModeBadge provider={provider} status={providers} />
-      </header>
+    <main className={`app${desktop ? ' desktop' : ''}${compact ? ' compact' : ''}`}>
+      {desktop ? (
+        <TitleBar compact={compact} onToggleCompact={toggleCompact} onHide={hide}
+          onShutdown={shutdown} badge={badge} />
+      ) : (
+        <header>
+          <h1>English Tutor</h1>
+          {badge}
+        </header>
+      )}
       {screen}
       {(error || micError) && <p className="error" role="alert">{error ?? micError}</p>}
     </main>

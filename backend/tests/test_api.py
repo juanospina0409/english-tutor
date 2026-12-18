@@ -8,6 +8,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
+from app.conversation import service
+from app.conversation.prompts import OPENING
 from app.core.config import get_settings
 from app.db import repository
 from app.db.engine import make_sessionmaker
@@ -230,3 +232,62 @@ async def test_ready_says_when_the_voice_models_are_loaded(ctx):
     assert (await client.get("/api/ready")).json() == {"speech": False}
     state.speech.ready = True
     assert (await client.get("/api/ready")).json() == {"speech": True}
+
+
+PROFILE = {
+    "name": " Ana ",
+    "occupation": "Backend developer at a bank",
+    "goal": "Pass job interviews for remote jobs in the US",
+    "interests": "Climbing and sci-fi books",
+}
+
+
+async def test_profile_is_empty_until_answered_then_saved(ctx):
+    client, _, _ = ctx
+    assert (await client.get("/api/profile")).json() is None
+    saved = (await client.put("/api/profile", json=PROFILE)).json()
+    assert saved["name"] == "Ana" and saved["situations"] == ""
+    assert (await client.get("/api/profile")).json() == saved
+    changed = {**PROFILE, "goal": "Talk with clients"}
+    await client.put("/api/profile", json=changed)
+    assert (await client.get("/api/profile")).json()["goal"] == "Talk with clients"
+
+
+async def test_profile_requires_name_occupation_and_goal(ctx):
+    client, _, _ = ctx
+    response = await client.put("/api/profile", json={**PROFILE, "goal": "   "})
+    assert response.status_code == 422
+
+
+async def test_the_tutor_opens_with_the_profile_and_the_history_keeps_it(ctx):
+    client, groq, local = ctx
+    await client.put("/api/profile", json=PROFILE)
+    session = (await client.post("/api/sessions", json={"scenario": "casual"})).json()
+    sid = uuid.UUID(session["id"])
+    state = client._transport.app.state  # noqa: SLF001 - the voice socket calls this
+    async with state.sessionmaker() as db:
+        opened = await service.open_session(db, state.llm_router, sid, 4000)
+        assert opened is not None and opened.text == "groq:first"
+        again = await service.open_session(db, state.llm_router, sid, 4000)
+        assert again is None  # a reconnection does not greet twice
+    system, request = groq.calls[0]
+    assert "- Name: Ana" in system.content and "Climbing" in system.content
+    assert request.content == OPENING
+
+    await client.post(f"/api/sessions/{session['id']}/turns", json={"text": "Good, thanks"})
+    sent = [(m.role, m.content) for m in local.calls[0][1:]]
+    assert sent == [("user", OPENING), ("assistant", "groq:first"), ("user", "Good, thanks")]
+
+
+async def test_the_focus_of_the_day_reaches_the_tutor(ctx):
+    client, groq, _ = ctx
+    body = {"scenario": "casual", "focus": "  hablar de mi último proyecto  "}
+    session = (await client.post("/api/sessions", json=body)).json()
+    assert session["focus"] == "hablar de mi último proyecto"
+    state = client._transport.app.state  # noqa: SLF001
+    async with state.sessionmaker() as db:
+        await service.open_session(db, state.llm_router, uuid.UUID(session["id"]), 4000)
+    assert "hablar de mi último proyecto" in groq.calls[0][0].content
+
+    blank = (await client.post("/api/sessions", json={"focus": "   "})).json()
+    assert blank["focus"] is None

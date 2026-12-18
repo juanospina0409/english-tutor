@@ -6,6 +6,8 @@ export type VoiceMode = 'ptt' | 'handsfree'
 export type ServerEvent =
   | { type: 'mode'; mode: VoiceMode }
   | { type: 'vad'; speaking: boolean }
+  // The tutor starts the conversation; its reply and audio follow as for any turn.
+  | { type: 'opening' }
   | { type: 'partial'; text: string }
   | { type: 'final'; text: string; seq: number }
   | { type: 'empty' }

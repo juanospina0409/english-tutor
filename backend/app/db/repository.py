@@ -4,15 +4,17 @@ from typing import Any
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Feedback, LearnerNotes, PracticeSession, Turn
+from app.db.models import Feedback, LearnerNotes, LearnerProfile, PracticeSession, Turn
 
-NOTES_ID = 1  # a single learner: one row of notes
+NOTES_ID = 1  # a single learner: one row of notes, one of profile
 
 
 async def create_session(
-    db: AsyncSession, scenario: str, custom_topic: str | None, level: str
+    db: AsyncSession, scenario: str, custom_topic: str | None, level: str, focus: str | None = None
 ) -> PracticeSession:
-    session = PracticeSession(scenario=scenario, custom_topic=custom_topic, level=level)
+    session = PracticeSession(
+        scenario=scenario, custom_topic=custom_topic, level=level, focus=focus
+    )
     db.add(session)
     await db.flush()
     return session
@@ -91,6 +93,19 @@ async def save_notes(db: AsyncSession, notes: list[str]) -> None:
         db.add(LearnerNotes(id=NOTES_ID, notes=notes))
     else:
         row.notes = notes
+
+
+async def get_profile(db: AsyncSession) -> dict[str, Any] | None:
+    row = await db.get(LearnerProfile, NOTES_ID)
+    return dict(row.answers) if row else None
+
+
+async def save_profile(db: AsyncSession, answers: dict[str, Any]) -> None:
+    row = await db.get(LearnerProfile, NOTES_ID)
+    if row is None:
+        db.add(LearnerProfile(id=NOTES_ID, answers=answers))
+    else:
+        row.answers = answers
 
 
 async def reported_sessions(db: AsyncSession) -> list[PracticeSession]:

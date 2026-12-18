@@ -2,7 +2,9 @@
 
 Client → server: binary PCM16 frames, and JSON {"type": "mode" | "ptt_start" | "ptt_stop" |
 "text" | "interrupt"}. "interrupt" stops the tutor mid-reply (audio_end with interrupted).
-Server → client JSON: mode, vad, partial, final, empty, reply, audio_end, error, feedback.
+Server → client JSON: mode, vad, opening, partial, final, empty, reply, audio_end, error,
+feedback. "opening" comes once, when the tutor starts the conversation (open()): its reply
+and audio follow as for any turn.
 Server → client binary: audio packets = uint32 header length + JSON header + WAV bytes,
 one per tutor sentence, so a header can never be separated from its audio.
 Each learner turn gets a number ("seq" in final); its feedback card arrives later with
@@ -32,6 +34,7 @@ from app.voice.feedback import FeedbackQueue, Review
 log = logging.getLogger("english_tutor")
 
 Reply = Callable[[str], Awaitable[TurnOutcome]]
+Opening = Callable[[], Awaitable[RoutedCompletion | None]]
 Transcribe = Callable[[np.ndarray], str]
 MAX_TEXT = 2000
 PARTIAL_QUIET_MS = 250  # no new live transcript once the learner pauses this long
@@ -61,6 +64,7 @@ class VoiceSession:
         final_stt: Transcribe | None = None,
         review: Review | None = None,
         guess_after_ms: int = 400,
+        opening: Opening | None = None,
     ) -> None:
         self._out, self._capture, self._reply = out, capture, reply
         self._stt, self._tts = stt, tts
@@ -78,7 +82,35 @@ class VoiceSession:
         self._turn: asyncio.Task[None] | None = None
         self._speech: asyncio.Task[None] | None = None
         self._interrupting = False
+        self._opening = opening
         self.busy = False
+
+    def open(self) -> None:
+        """The tutor starts the conversation; the microphone waits until it has spoken."""
+        if self._opening is None or self.busy:
+            return
+        self.busy = True
+        self._turn = asyncio.create_task(self._run_opening(self._opening))
+
+    async def _run_opening(self, opening: Opening) -> None:
+        try:
+            await self._out.send_json({"type": "opening"})
+            result = await opening()
+            if result is None:
+                await self._out.send_json({"type": "audio_end"})
+                return
+            await self._out.send_json(_reply_message(result))
+            await self._speak_interruptibly(result.text, None)
+        except AllProvidersFailed:
+            await self._out.send_json(
+                {"type": "error", "detail": "El tutor no pudo abrir la conversación: empieza tú."}
+            )
+        except Exception as exc:  # noqa: BLE001 - the learner can still start talking
+            log.exception("voice opening failed")
+            await self._out.send_json({"type": "error", "detail": str(exc) or type(exc).__name__})
+        finally:
+            self._capture.reset()
+            self.busy = False
 
     async def on_control(self, msg: dict[str, Any]) -> None:
         kind = msg.get("type")

@@ -28,8 +28,13 @@ h1 { font-size: 1.25rem; margin: 0; }
 
 .picker { display: grid; gap: 12px; background: #fff; padding: 20px; border-radius: 12px; }
 .picker label { display: grid; gap: 4px; font-size: 0.9rem; }
+.profile-form h2 { font-size: 1.05rem; margin: 0 0 4px; }
+.profile-form textarea { resize: vertical; }
+.form-hint { margin: 0; font-size: 0.85rem; color: #57606a; }
+.form-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.profile-summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 0.9rem; }
 
-select, input, button { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid #d0d7de; }
+select, input, textarea, button { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid #d0d7de; }
 button { background: var(--accent); color: #fff; border: none; cursor: pointer; }
 button:disabled { opacity: 0.5; cursor: default; }
 
@@ -141,3 +146,38 @@ button.secondary { background: #fff; color: #1f2328; border: 1px solid #d0d7de; 
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+
+/* Desktop app (Tauri): frameless, transparent window that floats over the screen. */
+html:has(.app.desktop), body:has(.app.desktop) { background: transparent; }
+.app.desktop {
+  max-width: none;
+  margin: 0;
+  padding: 0 12px 12px;
+  background: #fff;
+  border: 1px solid #d0d7de;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.titlebar {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 -12px; padding: 6px 8px 6px 12px;
+  background: #f6f8fa; border-bottom: 1px solid #d0d7de;
+  cursor: grab; user-select: none;
+}
+.titlebar h1 { font-size: 0.95rem; flex: 1; }
+.titlebar .mode-badge { font-size: 0.75rem; padding: 2px 8px; }
+.titlebar-buttons { display: flex; gap: 4px; }
+.titlebar-button {
+  background: none; color: #1f2328; border: none;
+  width: 28px; height: 28px; padding: 0; border-radius: 6px; font-size: 1rem; line-height: 1;
+}
+.titlebar-button:hover { background: #d0d7de; }
+.titlebar-button.shutdown:hover { background: #cf222e; color: #fff; }
+
+/* Compact pop-up: only the conversation, in about 380 px. */
+.app.compact { gap: 8px; font-size: 0.9rem; }
+.app.compact .picker { padding: 12px; gap: 8px; }
+.app.compact .bubble { max-width: 92%; }
+.app.compact .titlebar .mode-badge small { display: none; }
+.app.compact .session-header { font-size: 0.85rem; gap: 8px; }
+.app.compact .profile-summary { font-size: 0.8rem; }

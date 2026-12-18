@@ -25,6 +25,7 @@ from app.api.schemas import (
     TurnOut,
 )
 from app.conversation import service, translate
+from app.conversation.profile import Profile
 from app.db import repository
 from app.db.engine import get_db
 from app.feedback.card import FeedbackCard
@@ -70,9 +71,22 @@ async def ready(request: Request) -> dict[str, bool]:
     return {"speech": bool(getattr(engine, "ready", False))}
 
 
+@api.get("/profile")
+async def get_profile(db: Db) -> Profile | None:
+    """The learner's answers to the questions asked before the first session; null until
+    they answer them."""
+    return await service.get_profile(db)
+
+
+@api.put("/profile")
+async def save_profile(body: Profile, db: Db) -> Profile:
+    await service.save_profile(db, body)
+    return body
+
+
 @api.post("/sessions", response_model=SessionOut, status_code=201)
 async def create_session(body: SessionCreate, db: Db) -> object:
-    return await service.start_session(db, body.scenario, body.custom_topic, body.level)
+    return await service.start_session(db, body.scenario, body.custom_topic, body.level, body.focus)
 
 
 @api.post("/sessions/{session_id}/turns", response_model=TurnOut)

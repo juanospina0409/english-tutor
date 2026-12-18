@@ -308,3 +308,57 @@ async def test_interrupt_without_a_reply_playing_does_nothing():
     session, out = make(Script())
     await session.on_control({"type": "interrupt"})
     assert out.events == [] and not session.busy
+
+
+def make_opening(text: str | None, fail: bool = False):
+    async def opening() -> RoutedCompletion | None:
+        if fail:
+            from app.llm.router import AllProvidersFailed
+
+            raise AllProvidersFailed([])
+        if text is None:
+            return None
+        return RoutedCompletion(text=text, provider="groq", is_local=False)
+
+    return opening
+
+
+async def test_the_tutor_opens_the_conversation_and_the_mic_waits():
+    script = Script()
+    out = Outbox()
+    opening = make_opening("Hi Ana! How is the new backend job going?")
+    session = VoiceSession(out, capture(), script.reply, script.stt, script.tts, opening=opening)
+    session.open()
+    assert session.busy
+    await session.on_control({"type": "ptt_start"})  # ignored while the tutor opens
+    await session.wait_idle()
+
+    assert out.types() == ["opening", "reply", "audio_end"]
+    assert out.events[1]["text"] == "Hi Ana! How is the new backend job going?"
+    spoken = " ".join(meta["text"] for meta, _ in out.audio)
+    assert spoken == "Hi Ana! How is the new backend job going?"
+    assert not session.busy and script.replies == []
+
+
+async def test_a_failed_opening_lets_the_learner_start():
+    out = Outbox()
+    script = Script()
+    session = VoiceSession(
+        out, capture(), script.reply, script.stt, script.tts, opening=make_opening(None, fail=True)
+    )
+    session.open()
+    await session.wait_idle()
+    assert out.types() == ["opening", "error"]
+    assert not session.busy
+
+
+async def test_no_opening_when_the_conversation_already_started():
+    out = Outbox()
+    script = Script()
+    session = VoiceSession(
+        out, capture(), script.reply, script.stt, script.tts, opening=make_opening(None)
+    )
+    session.open()
+    await session.wait_idle()
+    assert out.types() == ["opening", "audio_end"] and out.audio == []
+    assert not session.busy

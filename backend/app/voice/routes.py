@@ -12,6 +12,7 @@ from app.conversation import service
 from app.db import repository
 from app.feedback.card import FeedbackCard
 from app.feedback.review import Reviewer, ReviewJob
+from app.llm.router import RoutedCompletion
 from app.speech.engine import SpeechEngine
 from app.speech.vad import SAMPLE_RATE
 from app.voice.capture import Capture
@@ -35,6 +36,11 @@ def _make_session(ws: WebSocket, session_id: uuid.UUID) -> VoiceSession:
             budget = state.settings.local_history_chars
             return await service.send_turn(db, state.llm_router, session_id, text, budget)
 
+    async def opening() -> RoutedCompletion | None:
+        async with state.sessionmaker() as db:
+            budget = state.settings.local_history_chars
+            return await service.open_session(db, state.llm_router, session_id, budget)
+
     async def review(job: ReviewJob, preview: Send) -> dict[str, Any]:
         async def send_partial(partial: FeedbackCard) -> None:
             await preview(partial.model_dump())
@@ -57,6 +63,7 @@ def _make_session(ws: WebSocket, session_id: uuid.UUID) -> VoiceSession:
         final_stt=engine.final_transcriber.transcribe,
         review=review,
         guess_after_ms=engine.guess_after_ms,
+        opening=opening,
     )
 
 
@@ -81,6 +88,7 @@ def _loaded(task: asyncio.Task[None]) -> None:
 async def voice_ws(ws: WebSocket, session_id: uuid.UUID) -> None:
     async with ws.app.state.sessionmaker() as db:
         exists = await repository.get_session(db, session_id) is not None
+        fresh = exists and not await repository.list_turns(db, session_id)
     await ws.accept()
     if not exists:
         await ws.close(SESSION_NOT_FOUND, "session not found")
@@ -89,6 +97,8 @@ async def voice_ws(ws: WebSocket, session_id: uuid.UUID) -> None:
     _prefetch_phonemes(ws.app.state.speech)
     open_sessions = active(ws.app)
     open_sessions[session_id] = session  # "Terminar" waits for its pending cards
+    if fresh:
+        session.open()  # the tutor speaks first; a reconnection goes on where it was
     try:
         while True:
             message = await ws.receive()

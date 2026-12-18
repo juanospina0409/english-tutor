@@ -94,6 +94,15 @@ const practiceSlice = createSlice({
   reducers: {
     endSession: () => initialState,
     reportClosed: () => initialState,
+    tutorOpening: (state) => {
+      state.status = 'thinking'
+      state.error = null
+    },
+    /** The tutor stopped talking. Normally its reply already ended "thinking"; an opening
+     *  that had nothing to say ends here. */
+    tutorFinished: (state) => {
+      if (state.status === 'thinking') state.status = 'idle'
+    },
     textSent: (state) => {
       state.status = 'thinking'
       state.error = null
@@ -177,6 +186,8 @@ export const {
   endSession,
   reportClosed,
   textSent,
+  tutorOpening,
+  tutorFinished,
   userSaid,
   tutorReplied,
   turnFailed,

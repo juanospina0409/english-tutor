@@ -5,6 +5,7 @@ Tutor de inglés conversacional por voz para hispanohablantes que quieren pasar 
 Corre en tu propio ordenador con Docker: sin cuentas, sin suscripciones y sin límite de minutos. Funciona sin ninguna clave de pago. Si añades una clave gratuita de Gemini o Groq, el tutor responde más rápido y mejor; cuando su cuota gratuita se acaba, la conversación sigue sola con un modelo local.
 
 ## Qué hace
+- **El tutor empieza la conversación** con una pregunta sobre ti: antes de la primera sesión la app te pregunta a qué te dedicas, para qué quieres mejorar tu inglés y qué te gusta, y en cada sesión puedes decirle qué quieres practicar ese día.
 - **Conversación por voz** en escenarios: charla libre, entrevista técnica, conversación casual, viajes, reunión de trabajo o un tema propio.
 - **Pulsar para hablar** o **manos libres**, con la transcripción en vivo de lo que dices.
 - **Controles del tutor:** repetir su respuesta (también a 0.75x), interrumpirlo para hablar y traducir al español solo cuando lo pides.
@@ -27,6 +28,7 @@ Corre en tu propio ordenador con Docker: sin cuentas, sin suscripciones y sin l�
 | Voz a texto | faster-whisper (local), o Whisper en Groq si das la clave |
 | Texto a voz | Kokoro (local) |
 | Pronunciación | wav2vec2 de fonemas (local) comparado con la referencia de espeak |
+| App de escritorio (Windows, opcional) | Tauri 2 sobre WebView2 |
 
 Todo arranca con Docker Compose. Los detalles internos están en [docs/TECNICO.md](docs/TECNICO.md).
 
@@ -38,7 +40,7 @@ Todo arranca con Docker Compose. Los detalles internos están en [docs/TECNICO.m
 - **RAM:** 16 GB recomendados. Los modelos de voz ocupan unos 3,5 GB y el modelo local otros 3 GB mientras se usa. Para Docker Desktop, dale al menos 10 GB.
 - **Disco:** unos 25 GB libres. Las imágenes de Docker ocupan ~13 GB (solo la de Ollama, 8,5 GB) y los modelos ~6 GB.
 - **No hace falta tarjeta gráfica:** todo corre en el procesador.
-- **Navegador:** Edge o Chrome. En Firefox el micrófono a 16 kHz no funciona igual.
+- **Navegador:** Edge o Chrome. En Firefox el micrófono a 16 kHz no funciona igual. En Windows también puedes usar la [app de escritorio](#app-de-escritorio-en-windows-recomendada), sin navegador.
 - **Micrófono:** con audífonos funciona mejor el modo manos libres.
 - **Internet** para la primera instalación. Después la app funciona sin conexión con el modelo local.
 
@@ -75,7 +77,7 @@ Todo arranca con Docker Compose. Los detalles internos están en [docs/TECNICO.m
    docker compose logs -f models phonemes ollama-pull backend
    ```
    Los siguientes arranques no descargan nada y tardan alrededor de 1 minuto.
-6. **Abre http://127.0.0.1:5173** y acepta el permiso del micrófono. Hasta que los modelos de voz terminan de cargar, la app muestra «Cargando los modelos de voz…».
+6. **Abre http://127.0.0.1:5173** (o la [app de escritorio](#app-de-escritorio-en-windows-recomendada)) y acepta el permiso del micrófono. Hasta que los modelos de voz terminan de cargar, la app muestra «Cargando los modelos de voz…».
 
 **Sin evaluación de pronunciación:** si no la quieres (te ahorras ~2 GB y unos minutos), borra la línea `COMPOSE_PROFILES=pronunciation` de `.env` antes del paso 4. La tarjeta saldrá sin esa sección. Puedes activarla después volviendo a poner la línea y ejecutando `docker compose up -d`.
 
@@ -86,33 +88,54 @@ Todo arranca con Docker Compose. Los detalles internos están en [docs/TECNICO.m
 | Volver a encender | `docker compose up -d` |
 | Ver qué está corriendo | `docker compose ps` |
 | Ver errores del backend | `docker compose logs backend` |
-| Actualizar tras un `git pull` | `docker compose up -d --build` |
+| Aplicar cambios del backend | `docker compose restart backend` |
+| Actualizar tras un `git pull`, o con dependencias o migraciones nuevas | `docker compose up -d --build` |
 | Borrar todo, incluidas tus sesiones | `docker compose down -v` |
 
-### Acceso directo en Windows (opcional)
-Para Windows con Docker dentro de WSL2 (Ubuntu como distribución por defecto), hay un lanzador que abre la app en su propia ventana de Edge:
+### App de escritorio en Windows (recomendada)
+Una ventana flotante sin navegador, siempre encima de las demás, que se arrastra desde su barra de título:
+- **Botones de la barra:** ⤢/⤡ cambia entre la vista compacta (solo la conversación) y la completa (con tu progreso), **–** oculta la ventana y **⏻** apaga: detiene el tutor, libera la memoria y cierra la app.
+- **Icono en la bandeja:** un clic muestra u oculta la ventana; con el botón derecho, *Apagar English Tutor* hace lo mismo que ⏻. **Ctrl+Shift+E** también la muestra u oculta.
+- **Arranca Docker sola** al abrirse y muestra «Iniciando…» hasta que la app responde. El backend sigue en Docker dentro de WSL2 (Ubuntu como distribución por defecto).
+
+**Instalarla.** El instalador se compila en Docker, así que no hace falta instalar nada en Windows. Desde la carpeta del proyecto, en WSL:
+```bash
+docker compose --profile desktop-build run --build --rm desktop-build
+```
+El instalador queda en `desktop/dist/` (`English Tutor_<versión>_x64-setup.exe`). Ábrelo con doble clic y después abre la app desde el menú Inicio. La primera compilación tarda unos 15 minutos y la imagen ocupa unos 3 GB; las siguientes reutilizan la caché. Tauri considera experimental compilar para Windows desde Linux: si falla, la alternativa es compilar en Windows con Rust y Visual Studio Build Tools (`cd desktop && npm install && npm run build`).
+
+**Cómo le llegan tus cambios.** La app instalada es solo la ventana: la interfaz y el backend salen de Docker, que lee el código de esta carpeta.
+
+| Si cambias | Qué hacer |
+|---|---|
+| La interfaz (`frontend/`) | Nada: el cambio aparece solo en la ventana abierta |
+| El backend (`backend/`) | `docker compose restart backend` |
+| Dependencias o migraciones | `docker compose up -d --build` |
+| La app de escritorio (`desktop/`: ventana, bandeja, atajo, icono) | Sube la versión en `desktop/src-tauri/tauri.conf.json` y `Cargo.toml`, vuelve a generar el instalador y ejecútalo: se instala encima y conserva tu configuración |
+
+La ruta del repositorio se guarda en `%APPDATA%\local.englishtutor.desktop\config.json`; cámbiala ahí si mueves la carpeta.
+
+### Acceso directo con Edge (alternativa)
+Si no quieres instalar la app de escritorio, hay un lanzador que abre la app en una ventana de Edge sin barra de direcciones (Windows con Docker dentro de WSL2):
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\windows\Crear-Accesos.ps1
 ```
-Crea dos accesos directos en el escritorio:
-- **English Tutor:** arranca los contenedores en WSL y abre la app en una ventana sin barra de direcciones.
-- **Apagar English Tutor:** detiene los contenedores y libera la RAM.
-
-Con Docker Desktop no hace falta: basta con `docker compose up -d` y abrir la URL.
+Crea dos accesos directos en el escritorio: **English Tutor** (arranca los contenedores y abre la app) y **Apagar English Tutor** (detiene los contenedores y libera la RAM). Con Docker Desktop no hace falta: basta con `docker compose up -d` y abrir la URL.
 
 ## Uso
-1. **Elige un escenario y tu nivel** y pulsa **Empezar**. Tú abres la conversación: saluda o cuenta algo y el tutor sigue a partir de ahí.
-2. **Habla:**
+1. **La primera vez, responde las preguntas sobre ti** (a qué te dedicas, para qué quieres el inglés, qué te gusta). Puedes cambiarlas cuando quieras con **Editar perfil**.
+2. **Elige un escenario y tu nivel**, escribe qué quieres practicar hoy si quieres, y pulsa **Empezar**. El tutor abre la conversación con una pregunta sobre ti.
+3. **Habla:**
    - **Pulsar para hablar:** mantén pulsado el botón (o la barra espaciadora) mientras hablas; al soltar se envía.
    - **Manos libres:** activa el micrófono y habla. Tras 1,2 s de silencio tu frase se envía sola. Mientras el tutor habla, el micrófono se ignora para que no se escuche a sí mismo.
-3. **Escucha la respuesta.** Puedes usar:
+4. **Escucha la respuesta.** Puedes usar:
    - **Repetir** y **Repetir a 0.75x**;
    - **✋ Interrumpir**, para cortar al tutor y hablar enseguida (pulsar para hablar también lo corta);
    - **Traducir**, en cada mensaje: selecciona una frase para traducir solo esa parte.
-4. **Revisa la tarjeta** que aparece bajo cada frase tuya. La pronunciación llega primero y la gramática unos segundos después. Pulsa 🔊 para oír una palabra o la versión natural.
-5. **Pulsa Terminar** para ver el resumen de la sesión.
+5. **Revisa la tarjeta** que aparece bajo cada frase tuya. La pronunciación llega primero y la gramática unos segundos después. Pulsa 🔊 para oír una palabra o la versión natural.
+6. **Pulsa Terminar** para ver el resumen de la sesión.
    - **Descartar** borra la sesión entera, sin que cuente en tu progreso. Úsalo para pruebas o arranques en falso.
-6. En la pantalla de inicio, **Tu progreso** muestra:
+7. En la pantalla de inicio, **Tu progreso** muestra:
    - la gráfica de tus puntuaciones (con tabla, desde donde también puedes borrar sesiones con 🗑);
    - los errores que se repiten;
    - lo que el tutor recuerda de ti;
@@ -149,7 +172,7 @@ Los nombres de los modelos de la nube cambian con el tiempo: revísalos en la co
   - Con Groq, también el audio de tu voz para transcribirlo.
   - En sus planes gratuitos, estos proveedores pueden usar esos datos para mejorar sus productos.
   - Sin claves, nada sale de tu ordenador.
-- **El audio nunca se guarda:** se transcribe en memoria y se descarta. En PostgreSQL quedan el texto de la conversación, las tarjetas, las puntuaciones y las notas de memoria.
+- **El audio nunca se guarda:** se transcribe en memoria y se descarta. En PostgreSQL quedan tu perfil, el texto de la conversación, las tarjetas, las puntuaciones y las notas de memoria.
 - **Las copias de `backups/` contienen tus conversaciones.** También están en `.gitignore`.
 - **Los modelos de Kokoro se verifican con SHA-256** al descargarlos. Las imágenes de Docker usan versiones fijas.
 
@@ -164,10 +187,12 @@ docker compose exec -T db sh -c 'pg_restore --clean --if-exists -U "$POSTGRES_US
 |---|---|
 | `Set POSTGRES_PASSWORD in .env` al arrancar | Falta `.env` o la contraseña: repite los pasos 2 y 3 de la instalación |
 | La app se queda en «Cargando los modelos de voz…» | La primera vez tarda por las descargas. Mira `docker compose logs models phonemes backend` |
-| El tutor no oye nada | Revisa el permiso del micrófono en el navegador (icono del candado) y usa Edge o Chrome |
+| El tutor no oye nada | En el navegador, revisa el permiso del micrófono (icono del candado) y usa Edge o Chrome. En la app de escritorio, revisa en Windows *Configuración → Privacidad → Micrófono* que las apps de escritorio puedan usarlo |
 | En manos libres te corta al pensar | Sube `VAD_SILENCE_MS`, por ejemplo a `1800` |
 | El indicador de arriba dice «💻 Local» y las respuestas tardan | La nube no está configurada o agotó su cuota. `docker compose logs backend` dice por qué (`gemini unavailable (quota, …)`) |
 | La tarjeta no trae pronunciación | El perfil `pronunciation` no está activo, o la exportación falló: `docker compose logs phonemes` |
+| Windows avisa «Windows protegió su PC» al instalar la app de escritorio | El instalador no está firmado: pulsa *Más información* → *Ejecutar de todas formas* |
+| La app de escritorio se queda en «Iniciando…» o dice «No se pudo iniciar Docker en WSL» | Comprueba que WSL y Docker funcionan (`docker compose ps` en WSL) y que la ruta de `%APPDATA%\local.englishtutor.desktop\config.json` es la del proyecto |
 | Todo va lento | Comprueba la RAM libre. Con poca memoria, quita `COMPOSE_PROFILES=pronunciation` o usa una clave de nube, que evita cargar el modelo local |
 
 ## Desarrollo

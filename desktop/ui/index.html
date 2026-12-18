@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>English Tutor</title>
+<style>
+  html, body { height: 100%; margin: 0; background: transparent; }
+  body { font-family: system-ui, 'Segoe UI', sans-serif; color: #1f2328; }
+  .card { box-sizing: border-box; height: 100%; display: grid; place-content: center; gap: 12px;
+          padding: 24px; text-align: center; background: #fff; border: 1px solid #d0d7de;
+          border-radius: 12px; cursor: grab; user-select: none; }
+  h1 { font-size: 1.15rem; margin: 0; }
+  p { margin: 0; }
+  .hint { color: #59636e; font-size: 0.85rem; }
+  .spinner { width: 36px; height: 36px; margin: 0 auto; border-radius: 50%;
+             border: 4px solid #d8dee4; border-top-color: #2f6feb; animation: spin 0.9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+</style>
+</head>
+<body>
+<div class="card" data-tauri-drag-region>
+  <h1 data-tauri-drag-region>English Tutor</h1>
+  <div class="spinner" aria-hidden="true"></div>
+  <p role="status" id="status">Iniciando…</p>
+  <p class="hint" id="hint">Arrancando WSL y Docker. Si el PC acaba de encenderse puede tardar un poco.</p>
+</div>
+<script>
+  // Shown while Docker starts; the app replaces it as soon as it answers.
+  // A no-cors request resolves when the server responds and rejects while it is down.
+  const APP = 'http://127.0.0.1:5173/'
+  const started = Date.now()
+  let failed = false
+
+  // Called from Rust when "docker compose up" fails.
+  window.showStartError = (detail) => {
+    failed = true
+    document.getElementById('status').textContent = 'No se pudo iniciar Docker en WSL.'
+    document.getElementById('hint').textContent = detail
+  }
+
+  async function check() {
+    if (failed) return
+    try {
+      await fetch(APP, { mode: 'no-cors', cache: 'no-store' })
+      location.replace(APP)
+    } catch {
+      if ((Date.now() - started) / 1000 > 180) {
+        document.getElementById('status').textContent =
+          'La app no responde tras 3 minutos. Sal desde el icono de la bandeja y vuelve a abrirla.'
+        return
+      }
+      setTimeout(check, 1000)
+    }
+  }
+  check()
+</script>
+</body>
+</html>

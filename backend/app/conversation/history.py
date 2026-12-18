@@ -7,6 +7,7 @@ from the same point. (Phase 4 adds a summary of the trimmed part.)
 
 from collections.abc import Sequence
 
+from app.conversation.prompts import OPENING
 from app.llm.base import LLMProvider, Message, Role
 from app.llm.router import Prepare
 
@@ -15,6 +16,10 @@ def build_messages(
     system: str, history: Sequence[tuple[str, str]], user_text: str
 ) -> list[Message]:
     messages = [Message("system", system)]
+    if history and history[0][0] == "assistant":
+        # The tutor opened the session: restore the request it answered, as providers
+        # expect the conversation to start with the user.
+        messages.append(Message("user", OPENING))
     messages += [Message(_role(role), content) for role, content in history]
     messages.append(Message("user", user_text))
     return messages

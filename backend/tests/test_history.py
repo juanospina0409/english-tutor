@@ -1,7 +1,8 @@
 import pytest
 
 from app.conversation.history import build_messages, for_provider, trim_for_budget
-from app.conversation.prompts import tutor_prompt
+from app.conversation.profile import Profile, profile_prompt
+from app.conversation.prompts import OPENING, tutor_prompt
 from app.llm.base import Message
 from tests.fakes import FakeProvider
 
@@ -58,3 +59,34 @@ def test_prompt_includes_level_and_scenario(scenario):
 
 def test_custom_prompt_uses_learner_topic():
     assert "electric cars" in tutor_prompt("custom", "B2", "electric cars")
+
+
+def test_history_opened_by_the_tutor_starts_with_the_opening_request():
+    msgs = build_messages("sys", [("assistant", "Hi Ana! How was work?")], "Busy!")
+    assert [(m.role, m.content) for m in msgs] == [
+        ("system", "sys"),
+        ("user", OPENING),
+        ("assistant", "Hi Ana! How was work?"),
+        ("user", "Busy!"),
+    ]
+
+
+def test_prompt_includes_the_profile_before_the_memory():
+    profile = profile_prompt(
+        Profile(name="Ana", occupation="Backend developer", goal="Job interviews abroad")
+    )
+    prompt = tutor_prompt("casual", "B1", memory="Remembered stuff", profile=profile)
+    assert "- Name: Ana" in prompt and "- Job or studies: Backend developer" in prompt
+    assert "hardest" not in prompt  # empty answers are left out
+    assert prompt.index("Ana") < prompt.index("Remembered stuff")
+
+
+def test_no_profile_adds_nothing():
+    assert profile_prompt(None) is None
+    assert tutor_prompt("casual", "B1") == tutor_prompt("casual", "B1", profile=None)
+
+
+def test_prompt_includes_what_the_learner_wants_to_practise_today():
+    prompt = tutor_prompt("casual", "B1", focus="usar el pasado simple")
+    assert "practise today" in prompt and "usar el pasado simple" in prompt
+    assert "practise today" not in tutor_prompt("casual", "B1")

@@ -12,11 +12,14 @@ class SessionCreate(BaseModel):
     scenario: Scenario = "free"
     custom_topic: str | None = Field(default=None, max_length=300)
     level: Level = "B1"
+    # "¿Qué quieres practicar hoy?": optional, in Spanish or English.
+    focus: str | None = Field(default=None, max_length=300)
 
     @model_validator(mode="after")
     def topic_required_for_custom(self) -> "SessionCreate":
         if self.scenario == "custom" and not (self.custom_topic or "").strip():
             raise ValueError("custom_topic is required when scenario is 'custom'")
+        self.focus = (self.focus or "").strip() or None
         return self
 
 
@@ -25,6 +28,7 @@ class SessionOut(BaseModel):
     scenario: str
     custom_topic: str | None
     level: str
+    focus: str | None
     started_at: datetime
 
 

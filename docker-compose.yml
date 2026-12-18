@@ -124,8 +124,35 @@ services:
       - /app/node_modules                   # keep the image's Linux node_modules
     depends_on: [backend]
 
+  # Builds the Windows installer of the desktop app (desktop/), only when asked:
+  #   docker compose --profile desktop-build run --rm desktop-build
+  # The .exe lands in desktop/dist/. Rust's caches stay in volumes for faster rebuilds.
+  desktop-build:
+    build: ./desktop
+    profiles: ["desktop-build"]
+    environment:
+      ENGLISH_TUTOR_REPO: ${PWD:-}   # the repository's WSL path, baked in as the default
+    command:
+      - sh
+      - -c
+      - >-
+        npm ci --no-fund --no-audit &&
+        npx tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc &&
+        mkdir -p dist &&
+        cp /target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe dist/ &&
+        ls -lh dist
+    volumes:
+      - ./desktop:/src
+      - /src/node_modules                   # Linux node_modules, not the Windows ones
+      - desktop-target:/target
+      - desktop-cargo:/usr/local/cargo/registry
+      - desktop-xwin:/root/.cache/cargo-xwin
+
 volumes:
   pgdata:
     name: ${PGDATA_VOLUME:-english-tutor_pgdata}   # set it to reuse an existing volume
   ollama:
   models:
+  desktop-target:
+  desktop-cargo:
+  desktop-xwin:
