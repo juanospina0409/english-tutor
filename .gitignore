@@ -18,7 +18,6 @@ frontend/dist/
 # Desktop app (Tauri): Rust build output and generated schemas
 desktop/src-tauri/target/
 desktop/src-tauri/gen/
-desktop/dist/
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
