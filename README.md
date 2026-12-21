@@ -1,6 +1,18 @@
 # English Tutor
 
-Tutor de inglés conversacional por voz para hispanohablantes que quieren pasar de B1 a B2. Hablas en inglés con un tutor que te responde con voz. Mientras tanto, la app anota tus errores de pronunciación y gramática sin interrumpir la conversación.
+[![Release](https://img.shields.io/github/v/release/juanospina0409/english-tutor?label=release)](https://github.com/juanospina0409/english-tutor/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React-19-20232A?logo=react&logoColor=61DAFB)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
+![Tauri](https://img.shields.io/badge/Tauri-2-24C8D8?logo=tauri&logoColor=white)
+
+> **EN —** Voice English conversation tutor for Spanish speakers (A2–C1). It runs on your own computer with Docker (FastAPI + React + PostgreSQL), falls back across LLM providers (Groq → Gemini → local Ollama) and does speech fully locally (faster-whisper, Kokoro, wav2vec2). It also ships as a Windows desktop app built with Tauri 2.
+
+Tutor de inglés conversacional por voz para hispanohablantes, del nivel A2 al C1. Hablas en inglés con un tutor que te responde con voz. Mientras tanto, la app anota tus errores de pronunciación y gramática sin interrumpir la conversación.
+
+![Tarjeta de correcciones durante una conversación: pronunciación, versión más natural y vocabulario](docs/screenshot-correcciones.png)
 
 Corre en tu propio ordenador con Docker: sin cuentas, sin suscripciones y sin límite de minutos. Funciona sin ninguna clave de pago. Si añades una clave gratuita de Gemini o Groq, el tutor responde más rápido y mejor; cuando su cuota gratuita se acaba, la conversación sigue sola con un modelo local.
 
