@@ -32,7 +32,11 @@ runs:
         distribution: temurin
         java-version: "17"
 
+    # Its default packages ("tools platform-tools") fail: "tools" no longer exists in the
+    # current command-line tools. The NDK and platform are installed in the next step.
     - uses: android-actions/setup-android@v3
+      with:
+        packages: platform-tools
 
     - name: Android NDK and platform
       shell: bash
