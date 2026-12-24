@@ -1,4 +1,4 @@
-# Publicar una versión de la app de escritorio
+# Publicar una versión de las apps (escritorio y Android)
 
 Las apps instaladas buscan versiones nuevas al abrirse en
 `https://github.com/juanospina0409/english-tutor/releases/latest/download/latest.json` y solo instalan
@@ -38,7 +38,24 @@ lo que viene **firmado con la clave del proyecto**. Este documento es para quien
    Get-Content $HOME\.tauri\english-tutor.key.password -Raw | Set-Clipboard
    ```
 
-4. **Permisos de Actions.** *Settings → Actions → General → Workflow permissions*: el workflow
+4. **La clave de firma de Android.** Android solo instala APKs firmadas, y una actualización solo
+   se instala encima si viene firmada con **la misma clave**. Genérala una vez (pide una
+   contraseña: usa la misma para el almacén y la clave). Con Java instalado, o con Docker:
+   ```bash
+   docker run --rm -it -v "$HOME/.android-keys:/keys" eclipse-temurin:17 \
+     keytool -genkeypair -v -storetype PKCS12 -keystore /keys/english-tutor.jks \
+     -alias english-tutor -keyalg RSA -keysize 2048 -validity 10000 \
+     -dname "CN=English Tutor, O=juanospina0409"
+   ```
+   **Guarda `english-tutor.jks` y su contraseña en tu gestor de contraseñas.** Si se pierden, la app
+   instalada no aceptará versiones nuevas: cada persona tendría que desinstalarla y perder su
+   configuración (sus datos siguen en su servidor). Después crea estos secretos de GitHub:
+   - `ANDROID_KEYSTORE_BASE64`: el archivo en base64 (`base64 -w0 ~/.android-keys/english-tutor.jks`;
+     en PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\.android-keys\english-tutor.jks")) | Set-Clipboard`).
+   - `ANDROID_KEYSTORE_PASSWORD`: la contraseña.
+   - `ANDROID_KEY_ALIAS`: `english-tutor`.
+
+5. **Permisos de Actions.** *Settings → Actions → General → Workflow permissions*: el workflow
    pide `contents: write` por sí mismo; si la organización lo restringe, elige *Read and write*.
 
 ## Cada versión
@@ -52,15 +69,20 @@ Docker Desktop cerrado.
    scripts/release.sh 0.2.0
    git push origin HEAD v0.2.0
    ```
-   El script pone la versión en `tauri.conf.json`, `Cargo.toml`, `Cargo.lock` y `package.json`,
-   hace el commit y crea la etiqueta. La versión debe ser **mayor** que la publicada: el
+   El script pone la versión en `tauri.conf.json`, `Cargo.toml`, `Cargo.lock` y `package.json` de
+   `desktop/` y de `android/`, hace el commit y crea la etiqueta. La versión debe ser **mayor** que la publicada: el
    actualizador ignora las iguales o menores.
 
-2. La etiqueta lanza [Release desktop app](.github/workflows/release-desktop.yml) (unos 15-20
-   minutos la primera vez). Pasa las pruebas, compila en Windows, firma y crea un **borrador** de release con:
+2. La etiqueta lanza [Release apps](.github/workflows/release-desktop.yml) (unos 15-20
+   minutos la primera vez). Pasa las pruebas, compila en Windows, firma y crea un **borrador** de
+   release; después compila y firma la app de Android y la añade al mismo borrador:
    - `English.Tutor_0.2.0_x64-setup.exe`: el instalador.
    - `….exe.sig`: su firma.
-   - `latest.json`: lo que consultan las apps instaladas.
+   - `latest.json`: lo que consultan las apps de escritorio instaladas.
+   - `english-tutor-0.2.0.apk`: la app de Android.
+
+   **Antes de publicar,** instala la APK en tu móvil encima de la anterior: si Android se niega,
+   está firmada con otra clave y no la publiques.
 
 3. En *Releases*, abre el borrador, escribe qué cambia y pulsa **Publish release**. Desde ese
    momento las apps abiertas por primera vez ven el aviso *Hay una versión nueva*.

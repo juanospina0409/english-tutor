@@ -160,3 +160,14 @@ export interface Progress {
   recurring: ErrorStat[]
   notes: string[]
 }
+
+/** Mirrors backend app.api.keys.KeysOut: never the keys, only where each comes from. */
+export type KeyProvider = 'gemini' | 'groq'
+export interface KeyState {
+  source: 'app' | 'env' | null
+  hint: string | null // last 4 characters, e.g. "…abcd"
+}
+export interface ApiKeys {
+  providers: Record<KeyProvider, KeyState>
+  required: boolean // no local model and no key: the tutor cannot answer yet
+}

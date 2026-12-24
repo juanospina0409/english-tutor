@@ -22,8 +22,19 @@ class Settings(BaseSettings):
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
     gemini_model: str = "gemini-3.5-flash-lite"  # 2.5-flash is closed to new users
 
+    # LOCAL_LLM=0 drops Ollama from the chain (cloud servers without RAM for it): then at
+    # least one of GROQ_API_KEY / GEMINI_API_KEY is required.
+    local_llm: bool = True
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "gemma3:4b"
+
+    # APP_TOKEN turns on the login: every /api call then needs it (cookie or Bearer header).
+    # Required whenever the app is reachable from outside this machine. Empty = no login.
+    app_token: str = ""
+    # Encrypts the API keys entered in the app (app.llm.keys). Empty: derived from
+    # POSTGRES_PASSWORD. Changing either makes the app ask for the keys again.
+    keys_secret: str = ""
+    postgres_password: str = ""
 
     cloud_timeout_s: float = 10.0
     local_timeout_s: float = 180.0

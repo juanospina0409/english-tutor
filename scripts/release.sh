@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Prepares a release of the desktop app: sets the version everywhere, commits and tags.
+# Prepares a release of the apps (desktop and Android share the version): sets the version
+# everywhere, commits and tags.
 # Pushing the tag starts .github/workflows/release-desktop.yml (see RELEASING.md).
 # Usage: scripts/release.sh 0.2.0
 set -euo pipefail
@@ -33,11 +34,18 @@ edit('desktop/package.json', /("version":\s*")[^"]+(")/, `$1${v}$2`)
 edit('desktop/package-lock.json', /("name":\s*"english-tutor-desktop",\s*"version":\s*")[^"]+(")/g, `$1${v}$2`)
 edit('desktop/src-tauri/Cargo.toml', /^(version\s*=\s*")[^"]+(")/m, `$1${v}$2`)
 edit('desktop/src-tauri/Cargo.lock', /(name = "english-tutor-desktop"\r?\nversion = ")[^"]+(")/, `$1${v}$2`)
+edit('android/src-tauri/tauri.conf.json', /("version":\s*")[^"]+(")/, `$1${v}$2`)
+edit('android/package.json', /("version":\s*")[^"]+(")/, `$1${v}$2`)
+edit('android/package-lock.json', /("name":\s*"english-tutor-android",\s*"version":\s*")[^"]+(")/g, `$1${v}$2`)
+edit('android/src-tauri/Cargo.toml', /^(version\s*=\s*")[^"]+(")/m, `$1${v}$2`)
+edit('android/src-tauri/Cargo.lock', /(name = "english-tutor-android"\r?\nversion = ")[^"]+(")/, `$1${v}$2`)
 JS
 
 git add desktop/src-tauri/tauri.conf.json desktop/package.json desktop/package-lock.json \
-  desktop/src-tauri/Cargo.toml desktop/src-tauri/Cargo.lock
-git commit -m "release: desktop app v$version"
+  desktop/src-tauri/Cargo.toml desktop/src-tauri/Cargo.lock \
+  android/src-tauri/tauri.conf.json android/package.json android/package-lock.json \
+  android/src-tauri/Cargo.toml android/src-tauri/Cargo.lock
+git commit -m "release: apps v$version"
 git tag -a "v$version" -m "English Tutor v$version"
 echo
 echo "Ready. Publish it with:"

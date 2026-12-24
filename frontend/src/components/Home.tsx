@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 
 import { api } from '../api/client'
+import { useKeys } from '../hooks/useKeys'
 import type { Profile, StartSessionInput } from '../types'
+import { KeysForm } from './KeysForm'
 import { ProfileForm } from './ProfileForm'
 import { ProgressPanel } from './Progress'
 import { ScenarioPicker } from './ScenarioPicker'
@@ -44,13 +46,26 @@ function useProfile(onError: (message: string) => void) {
 }
 
 /** Start screen. The first time, the learner answers a few questions about themselves
- *  before they can start; afterwards they can edit them. */
+ *  and is offered the AI keys step before they can start; afterwards both are editable.
+ *  A server that cannot answer without a key (cloud, no local model) asks for it first. */
 export function Home({ starting, onStart, onListen, onError, compact = false }: Props) {
   const { profile, editing, setEditing, saving, save } = useProfile(onError)
+  const keys = useKeys(onError)
 
-  if (profile === undefined) return <p className="form-hint">Cargando…</p>
+  if (profile === undefined || keys.keys === undefined) return <p className="form-hint">Cargando…</p>
 
-  if (profile === null || editing) {
+  const askProfile = profile === null || editing
+  // Required or opened: before the profile. Offered: once the profile is answered.
+  if (keys.keys && (keys.required || keys.editing || (keys.offer && !askProfile))) {
+    return (
+      <div className="home">
+        <KeysForm keys={keys.keys} onChange={keys.changed}
+          onDone={keys.required ? undefined : keys.finish} />
+      </div>
+    )
+  }
+
+  if (askProfile) {
     return (
       <div className="home">
         <ProfileForm initial={profile} busy={saving} onSave={save}
@@ -63,7 +78,10 @@ export function Home({ starting, onStart, onListen, onError, compact = false }: 
     <div className="home">
       <div className="profile-summary">
         <span>Hola, <strong>{profile.name}</strong>. El tutor empezará la conversación con algo sobre ti.</span>
-        <button type="button" className="link" onClick={() => setEditing(true)}>Editar perfil</button>
+        <span className="summary-links">
+          <button type="button" className="link" onClick={() => setEditing(true)}>Editar perfil</button>
+          <button type="button" className="link" onClick={() => keys.setEditing(true)}>Claves de IA</button>
+        </span>
       </div>
       <ScenarioPicker busy={starting} onStart={onStart} />
       {!compact && <ProgressPanel onListen={onListen} />}

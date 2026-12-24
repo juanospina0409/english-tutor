@@ -1,0 +1,32 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "English Tutor",
+  "version": "0.2.1",
+  "identifier": "io.github.juanospina0409.englishtutor",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "English Tutor",
+        "url": "index.html"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "publisher": "juanospina0409",
+    "homepage": "https://github.com/juanospina0409/english-tutor",
+    "license": "MIT",
+    "shortDescription": "Tutor de conversación en inglés por voz",
+    "icon": ["icons/icon.png"],
+    "android": {
+      "minSdkVersion": 26
+    }
+  }
+}

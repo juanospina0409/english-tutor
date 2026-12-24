@@ -94,3 +94,16 @@ class LearnerProfile(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class ApiKey(Base):
+    """A Gemini or Groq key the owner entered in the app (app.llm.keys). Encrypted: a
+    database dump or backup alone does not reveal it. Overrides the same key in .env."""
+
+    __tablename__ = "api_keys"
+
+    provider: Mapped[str] = mapped_column(String(20), primary_key=True)
+    ciphertext: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

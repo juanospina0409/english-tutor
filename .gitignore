@@ -19,6 +19,9 @@ frontend/dist/
 desktop/src-tauri/target/
 desktop/src-tauri/gen/
 desktop/dist/
+# Android app (Tauri): generated in CI by `tauri android init` (android/scripts/customize.mjs)
+android/src-tauri/target/
+android/src-tauri/gen/
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
@@ -26,3 +29,6 @@ desktop/dist/
 
 # Phase 0 results come from analysing the author's own voice recordings
 phase0/results/
+
+#agents
+CLAUDE.md

@@ -1,7 +1,8 @@
 # Builds the Windows installer of the desktop app, signs it for the updater and publishes it
-# on GitHub Releases, with the latest.json the installed apps check (see RELEASING.md).
+# on GitHub Releases, with the latest.json the installed apps check; then builds the signed
+# Android APK and attaches it to the same release (see RELEASING.md). One version for both.
 # Runs when a tag like v0.2.0 is pushed; the release stays a draft until you publish it.
-name: Release desktop app
+name: Release apps
 
 on:
   push:
@@ -18,6 +19,8 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-latest
+    outputs:
+      release_id: ${{ steps.tauri.outputs.releaseId }}
     steps:
       - uses: actions/checkout@v5
 
@@ -25,11 +28,13 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
-          app=$(node -p "require('./desktop/src-tauri/tauri.conf.json').version")
-          if [ "v$app" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::The tag is $GITHUB_REF_NAME but tauri.conf.json says $app. Run scripts/release.sh."
-            exit 1
-          fi
+          for conf in desktop/src-tauri/tauri.conf.json android/src-tauri/tauri.conf.json; do
+            app=$(node -p "require('./$conf').version")
+            if [ "v$app" != "$GITHUB_REF_NAME" ]; then
+              echo "::error::The tag is $GITHUB_REF_NAME but $conf says $app. Run scripts/release.sh."
+              exit 1
+            fi
+          done
 
       - uses: actions/setup-node@v5
         with:
@@ -52,6 +57,7 @@ jobs:
         run: cargo test --locked
 
       - name: Build, sign and publish
+        id: tauri
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -67,6 +73,42 @@ jobs:
 
             La app es la ventana del tutor: el tutor corre en Docker desde la carpeta del proyecto.
             Antes de abrirla por primera vez, sigue la instalación del README.
+
+            **Instalar en Android:** desde el móvil, descarga `english-tutor-…apk` (en *Assets*) y ábrelo.
+            La primera vez Android pide permitir instalar apps desde el navegador. La app se conecta a tu
+            servidor con HTTPS (ver docs/CLOUD.md); si ya la tienes, instala esta encima y no pierdes nada.
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
+
+  android:
+    needs: windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Start page tests
+        working-directory: android
+        run: node --test "ui/*.test.js"
+
+      - name: Build and sign
+        id: build
+        uses: ./.github/actions/android-build
+        with:
+          release: "true"
+          keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          keystore-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+
+      - name: Attach the APK to the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.windows.outputs.release_id }}
+        run: |
+          version=$(node -p "require('./android/src-tauri/tauri.conf.json').version")
+          out="english-tutor-${version}.apk"
+          cp "${{ steps.build.outputs.apk }}" "$out"
+          gh api --method POST \
+            -H "Content-Type: application/vnd.android.package-archive" \
+            "https://uploads.github.com/repos/${{ github.repository }}/releases/${RELEASE_ID}/assets?name=${out}" \
+            --input "$out" --jq .browser_download_url

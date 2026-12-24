@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "default",
+  "description": "The bundled start page: read the app's version and open a new APK from GitHub Releases in the browser. The interface loaded from the learner's server gets no permissions: it runs like a website.",
+  "windows": ["main"],
+  "permissions": [
+    "core:app:allow-version",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "https://github.com/juanospina0409/english-tutor/*" }]
+    }
+  ]
+}

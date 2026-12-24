@@ -1,0 +1,27 @@
+# HTTPS front door of the cloud server (docker-compose.cloud.yml). Caddy gets and renews the
+# Let's Encrypt certificate for DOMAIN by itself: ports 80 and 443 must be open to the world.
+{$DOMAIN} {
+	encode zstd gzip
+
+	# API and the voice WebSocket (Caddy forwards WebSocket upgrades on its own).
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+
+	# The built React app. Unknown paths fall back to index.html.
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+	# index.html is never cached, so a new version shows up on the next open.
+	@html path / /index.html
+	header @html Cache-Control "no-cache"
+}

@@ -116,6 +116,21 @@ def test_the_local_model_stays_in_ram_only_when_it_is_the_tutor():
     assert not router.only_local and local.keep_alive == "10m"
 
 
+async def test_without_the_local_model_only_cloud_providers_answer():
+    from app.core.config import Settings
+    from app.llm.registry import build_router
+    from app.llm.router import AllProvidersFailed
+
+    base = {"database_url": "postgresql+asyncpg://x", "groq_api_key": "", "local_llm": False}
+    router, local = build_router(Settings(**{**base, "gemini_api_key": "k"}))
+    assert local is None and [p["name"] for p in router.status()] == ["gemini"]
+    # No key yet (fresh cloud server): no tutor until one is entered in the app.
+    router, local = build_router(Settings(**{**base, "gemini_api_key": ""}))
+    assert local is None and router.status() == []
+    with pytest.raises(AllProvidersFailed):
+        await router.complete(MSGS)
+
+
 def sleeper(clock: Clock, slept: list[float]):
     async def sleep(seconds: float) -> None:
         slept.append(seconds)

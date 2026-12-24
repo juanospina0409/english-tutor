@@ -9,6 +9,9 @@ const MODES: { value: VoiceMode; label: string }[] = [
   { value: 'handsfree', label: 'Manos libres' },
 ]
 
+/** A phone or tablet: no space bar to mention. */
+const TOUCH = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true
+
 function useStatusText(): string {
   const voice = useAppSelector((s) => s.voice)
   const thinking = useAppSelector((s) => s.practice.status === 'thinking')
@@ -17,7 +20,7 @@ function useStatusText(): string {
   if (thinking) return 'Pensando…'
   if (voice.recording || voice.userSpeaking) return 'Te escucho…'
   if (voice.mode === 'handsfree') return voice.handsFree ? 'Escuchando: habla cuando quieras' : 'Micrófono en pausa'
-  return 'Mantén pulsado el botón o la barra espaciadora para hablar'
+  return TOUCH ? 'Mantén pulsado el botón para hablar' : 'Mantén pulsado el botón o la barra espaciadora para hablar'
 }
 
 /** Voice actions that keep the client and the store in step. */
@@ -82,7 +85,8 @@ function MicButton({ actions }: { actions: ReturnType<typeof useVoiceActions> })
         capturePointer(e.currentTarget, e.pointerId)
         void actions.press()
       }}
-      onPointerUp={actions.release} onPointerCancel={actions.release}>
+      onPointerUp={actions.release} onPointerCancel={actions.release}
+      onContextMenu={(e) => e.preventDefault()}>
       {recording ? '🎙️ Suelta para enviar' : '🎙️ Mantén pulsado para hablar'}
     </button>
   )

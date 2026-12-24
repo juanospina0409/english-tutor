@@ -49,6 +49,8 @@ Router = Annotated[FallbackRouter, Depends(get_router)]
 @api.get("/health")
 async def health(db: Db, request: Request) -> dict[str, bool]:
     await db.execute(text("select 1"))
+    if not request.app.state.settings.local_llm:
+        return {"database": True, "ollama": False}
     try:
         async with httpx.AsyncClient(timeout=3) as client:
             ollama_ok = (

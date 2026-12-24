@@ -49,6 +49,14 @@ La transcripción con Gemini se descartó por dos motivos:
 - `gemini-3.5-transcribe` solo admite 3 peticiones por minuto en la capa gratuita.
 - flash-lite con audio ganaba menos de 1 s sobre Whisper local.
 
+### Claves de API
+- **De dónde salen:** del `.env` (`GEMINI_API_KEY`, `GROQ_API_KEY`) o de la propia app (*Claves de IA*, `app/llm/keys.py`). La clave guardada en la app manda; si se quita, vuelve a usarse la del `.env`.
+- **Cuándo se piden:** sin modelo local (`LOCAL_LLM=0`) y sin ninguna clave, la app pide una antes de cualquier otra cosa. Si no, la ofrece una sola vez tras el perfil; *Omitir* se recuerda en cada dispositivo (`localStorage`).
+- **Comprobación:** antes de guardarla se llama a `GET /models` del proveedor con la clave. 400, 401 o 403 = no válida (Gemini responde 400 a una clave desconocida); 429 = válida pero sin cuota; un fallo de red no guarda nada.
+- **Cifrado:** Fernet, en la tabla `api_keys`, con una clave derivada (HKDF) de `KEYS_SECRET` o, si está vacío, de `POSTGRES_PASSWORD`. Un volcado de `backups/` no revela las claves. Si cambia el secreto, las guardadas ya no se pueden leer: se ignoran y la app las vuelve a pedir.
+- **Nunca salen:** la API devuelve solo de dónde viene cada clave y sus 4 últimos caracteres, y no se escriben en los logs.
+- **Sin reiniciar:** al guardar o quitar una clave se reconstruye la cadena de proveedores y la transcripción con Groq. Una sesión de voz abierta sigue con la cadena con la que empezó.
+
 ## Voz
 - **faster-whisper** transcribe: `base.en` para el texto en vivo y `small.en` para el final. En las pruebas con grabaciones reales, `small.en` acertó 10 de 13 frases y `base.en`, 7.
 - **Silero VAD** (el ONNX que trae faster-whisper) detecta cuándo hablas.
@@ -95,6 +103,15 @@ Al terminar una sesión, el modelo anota en segundo plano datos que contaste. Se
 - **Ventana:** sin marco, transparente, siempre encima y fuera de la barra de tareas. `tauri-plugin-window-state` recuerda posición y tamaño. `tauri-plugin-single-instance` evita abrirla dos veces. Alt+F4 la oculta en lugar de cerrarla. Apagar (botón ⏻ o la bandeja) ejecuta `docker compose stop` y cierra la app: es el comando `shutdown`, que la capacidad `app` permite (`allow-shutdown`).
 - **Frontend:** detecta Tauri por `window.__TAURI_INTERNALS__` (`frontend/src/desktop/`). En escritorio, `TitleBar` sustituye a la cabecera (zona de arrastre `data-tauri-drag-region`, vista compacta/completa con `setSize`, ocultar). La vista compacta se guarda en `localStorage` y oculta el progreso. En el navegador nada de esto se activa.
 - **Permisos:** la capacidad `app` deja que solo el origen remoto `http://127.0.0.1:5173` arrastre, redimensione, oculte y muestre la ventana. El micrófono se concede desde Rust (evento `PermissionRequested` de WebView2) solo a ese origen, así que no aparece el diálogo de permiso.
+
+## App de Android (`android/`)
+- **Qué es:** un proyecto Tauri 2 aparte de `desktop/` (allí todo es Windows, Docker y bandeja). Es un WebView: la página empaquetada `android/ui/index.html` pide la dirección del servidor (solo HTTPS: Android solo da el micrófono a orígenes seguros), comprueba que responde (`fetch` en modo `no-cors` a `/api/auth`; la API no tiene CORS para esa página, así que basta con llegar) y navega a `<servidor>/?app=android`. La interfaz, el login, el perfil y las claves son los del servidor: cambian sin publicar otra APK.
+- **Dentro de la app:** `frontend/src/android.ts` guarda la marca `?app=android` en `localStorage` del WebView (Chrome en el mismo móvil no la ve) y muestra *Servidor* en la cabecera, que vuelve a `http://tauri.localhost/?change=1`, la dirección con la que Tauri sirve la página empaquetada. Los enlaces externos se muestran como texto: navegarían el único WebView fuera del tutor.
+- **Micrófono:** `MainActivity` pide `RECORD_AUDIO` a Android al abrir la app, antes de que la página llame a `getUserMedia`; el WebView solo lo concede si la app ya tiene el permiso, y pedirlo desde su propio flujo no es fiable ([wry#1917](https://github.com/tauri-apps/wry/issues/1917)). El manifiesto añade también `MODIFY_AUDIO_SETTINGS`, sin el que algunos móviles niegan el audio al WebView.
+- **Proyecto Android generado:** `src-tauri/gen/android` no se versiona. CI ejecuta `tauri android init --ci` y `tauri icon` y después `android/scripts/customize.mjs`, que añade los permisos, copia `scripts/overrides/MainActivity.kt` y, en las versiones, configura la firma (`keystore.properties`). Si una versión de Tauri cambia la plantilla, el script falla en vez de compilar una app sin micrófono.
+- **Permisos de Tauri:** la capacidad `default` solo deja a la página empaquetada leer la versión y abrir APKs de este repositorio en el navegador (plugin *opener*). La interfaz del servidor no recibe ninguno.
+- **Versiones:** comparten número y release con la app de escritorio (`scripts/release.sh` las cambia todas). La página empaquetada consulta la última release en la API de GitHub y, si es más nueva, ofrece su `.apk` (espera 2,5 s como mucho, para no retrasar el tutor).
+- **Compilación:** solo en GitHub Actions (`.github/actions/android-build`): JDK 17, SDK, NDK r27 y Rust para `aarch64-linux-android` (móviles de 64 bits). `android-test.yml` genera una APK de depuración en cada push a una rama que toque `android/`; `release-desktop.yml` firma la de la versión. Pruebas de la página empaquetada: `cd android && npm test`.
 
 ## Desarrollo
 ```bash

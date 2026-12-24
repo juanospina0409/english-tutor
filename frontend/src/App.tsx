@@ -1,5 +1,6 @@
 import { useCallback, type ReactNode } from 'react'
 
+import { ANDROID_START, isAndroidApp } from './android'
 import { ChatView } from './components/ChatView'
 import { useConfirm } from './components/ConfirmDialog'
 import { Home } from './components/Home'
@@ -111,6 +112,11 @@ function BrowserHeader({ badge, theme, onToggleTheme }: { badge: ReactNode; them
       <h1>English Tutor</h1>
       <span className="header-actions">
         {badge}
+        {isAndroidApp() && (
+          <a className="header-link" href={ANDROID_START} title="Conectar la app con otro servidor">
+            Servidor
+          </a>
+        )}
         <ThemeToggle theme={theme} onToggle={onToggleTheme} />
       </span>
     </header>

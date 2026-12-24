@@ -1,0 +1,124 @@
+# Cloud server (Oracle Cloud Always Free ARM VM, or any Linux VM with ~8 GB of RAM).
+# Step by step: docs/CLOUD.md.
+#
+#   docker compose -f docker-compose.cloud.yml up -d --build   →  https://$DOMAIN
+#
+# Differences with docker-compose.yml (this PC):
+# - No Ollama: the tutor is Gemini/Groq only (LOCAL_LLM=0). It needs ~5 GB of RAM a free VM
+#   does not have to spare, and on 2 ARM cores it would be too slow anyway.
+# - Login: APP_TOKEN is required, because the app is reachable from the internet.
+# - Caddy serves the built frontend over HTTPS and proxies /api; it is the only service with
+#   published ports. The database and the backend are reachable only inside Docker.
+# - The source is baked into the images (no bind mounts): after a git pull, run the command
+#   above again.
+name: english-tutor
+
+x-backend-image: &backend-image
+  build: ./backend
+  image: english-tutor-backend:local
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    mem_limit: 512m
+    memswap_limit: 512m
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tutor}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example to .env)}
+      POSTGRES_DB: ${POSTGRES_DB:-english_tutor}
+    volumes: [pgdata:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      retries: 20
+
+  # One pg_dump a day into ./backups (newest BACKUP_KEEP kept).
+  backup:
+    image: postgres:18
+    restart: unless-stopped
+    mem_limit: 256m
+    memswap_limit: 256m
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-tutor}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      PGDATABASE: ${POSTGRES_DB:-english_tutor}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+    volumes:
+      - ./backups:/backups
+      - ./scripts/backup.sh:/backup.sh:ro
+    entrypoint: ["sh", "/backup.sh"]
+    depends_on:
+      db: { condition: service_healthy }
+
+  # One-shot: downloads Whisper and Kokoro into the models volume if they are missing.
+  models:
+    <<: *backend-image
+    command: ["python", "scripts/download_models.py"]
+    environment:
+      MODELS_DIR: /models
+      HF_HOME: /models/hf
+      STT_MODEL: ${STT_MODEL:-base.en}
+      STT_FINAL_MODEL: ${STT_FINAL_MODEL:-small.en}
+    volumes:
+      - models:/models
+    restart: "no"
+
+  # One-shot, profile "pronunciation": exports the phoneme model for pronunciation feedback.
+  phonemes:
+    build:
+      context: ./scripts
+      dockerfile: phonemes.Dockerfile
+    image: english-tutor-phonemes:local
+    profiles: [pronunciation]
+    environment:
+      MODELS_DIR: /models
+    volumes:
+      - models:/models
+    restart: "no"
+
+  backend:
+    <<: *backend-image
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+    restart: unless-stopped
+    mem_limit: ${BACKEND_MEM_LIMIT:-5g}
+    memswap_limit: ${BACKEND_MEM_LIMIT:-5g}
+    env_file: .env                          # API keys and settings, never committed
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-tutor}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-english_tutor}
+      APP_TOKEN: ${APP_TOKEN:?Set APP_TOKEN in .env - the app is on the internet and needs a login}
+      LOCAL_LLM: "0"
+      MODELS_DIR: /models
+      HF_HOME: /models/hf
+    volumes:
+      - models:/models
+    depends_on:
+      db: { condition: service_healthy }
+      models: { condition: service_completed_successfully }
+      phonemes: { condition: service_completed_successfully, required: false }
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.cloud
+    restart: unless-stopped
+    mem_limit: 256m
+    memswap_limit: 256m
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env, e.g. mytutor.duckdns.org}
+    ports:
+      - "80:80"                             # Let's Encrypt check and redirect to HTTPS
+      - "443:443"
+      - "443:443/udp"                       # HTTP/3
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data                    # certificates: keep them, Let's Encrypt has limits
+      - caddy_config:/config
+    depends_on: [backend]
+
+volumes:
+  pgdata:
+  models:
+  caddy_data:
+  caddy_config:

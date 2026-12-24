@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<title>English Tutor</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: system-ui, sans-serif; color: #1f2328; background: #fff; }
+  main { min-height: 100%; display: grid; place-content: center; gap: 14px;
+         padding: 24px; max-width: 420px; margin: 0 auto; text-align: center; }
+  h1 { font-size: 1.3rem; margin: 0; }
+  p { margin: 0; }
+  .hint { color: #59636e; font-size: 0.9rem; overflow-wrap: anywhere; }
+  .error { color: #cf222e; }
+  form { display: grid; gap: 10px; text-align: left; }
+  label { display: grid; gap: 6px; font-size: 0.95rem; }
+  input { font: inherit; font-size: 16px; min-height: 48px; padding: 10px 12px;
+          border: 1px solid #d0d7de; border-radius: 8px; background: #fff; color: inherit; }
+  button { font: inherit; min-height: 48px; padding: 10px 16px; border: none; border-radius: 8px;
+           background: #2f6feb; color: #fff; }
+  button.secondary { background: transparent; color: #2f6feb; border: 1px solid #d0d7de; }
+  button:disabled { opacity: 0.5; }
+  .actions { display: grid; gap: 8px; }
+  .update { padding: 12px; border: 1px solid #d0d7de; border-radius: 10px; background: #f6f8fa;
+            display: grid; gap: 8px; font-size: 0.9rem; }
+  .spinner { width: 36px; height: 36px; margin: 0 auto; border-radius: 50%;
+             border: 4px solid #d8dee4; border-top-color: #2f6feb; animation: spin 0.9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  [hidden] { display: none !important; }
+  @media (prefers-color-scheme: dark) {
+    body { color: #e6edf3; background: #0d1117; }
+    .hint { color: #9198a1; }
+    .error { color: #ff7b72; }
+    input { background: #161b22; border-color: #3d444d; }
+    button.secondary { color: #58a6ff; border-color: #3d444d; }
+    .update { background: #161b22; border-color: #3d444d; }
+    .spinner { border-color: #30363d; border-top-color: #2f6feb; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>English Tutor</h1>
+
+  <section id="connecting" hidden>
+    <div class="spinner" aria-hidden="true"></div>
+    <p role="status" id="connecting-text">Conectando…</p>
+  </section>
+
+  <section id="failed" class="actions" hidden>
+    <p class="error" role="alert">No se pudo conectar con tu servidor.</p>
+    <p class="hint" id="failed-hint"></p>
+    <button type="button" id="retry">Reintentar</button>
+    <button type="button" class="secondary" id="change">Cambiar servidor</button>
+  </section>
+
+  <form id="setup" hidden>
+    <p class="hint">
+      La app se conecta al tutor que instalaste en tu servidor (ver docs/CLOUD.md) o en tu PC.
+      Escribe su dirección; la app la recuerda.
+    </p>
+    <label>
+      Dirección de tu servidor
+      <input id="server" type="text" inputmode="url" autocomplete="url" autocapitalize="off"
+        spellcheck="false" placeholder="mitutor.duckdns.org" required>
+    </label>
+    <p class="error" id="setup-error" role="alert" hidden></p>
+    <button type="submit" id="connect">Conectar</button>
+  </form>
+
+  <aside class="update" id="update" hidden>
+    <p id="update-text"></p>
+    <button type="button" id="update-download">Descargar la nueva versión</button>
+    <button type="button" class="secondary" id="update-later">Ahora no</button>
+  </aside>
+</main>
+
+<script type="module">
+  import { appUrl, newerApk, normalizeServer } from './logic.js'
+
+  // The interface lives on the learner's server; this page only finds it. Opening the
+  // app again comes back here first, so a server that moved can be changed.
+  const KEY = 'server'
+  const RELEASES = 'https://api.github.com/repos/juanospina0409/english-tutor/releases/latest'
+  const $ = (id) => document.getElementById(id)
+  const tauri = window.__TAURI_INTERNALS__
+
+  function show(id) {
+    for (const s of ['connecting', 'failed', 'setup']) $(s).hidden = s !== id
+  }
+
+  /** Whether the server answers over HTTPS. Its API has no CORS for this page, so the
+   *  answer is opaque: reaching it is what counts (a wrong address fails here). */
+  async function reachable(server) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 10000)
+    try {
+      await fetch(`${server}/api/auth`, { mode: 'no-cors', cache: 'no-store', signal: controller.signal })
+      return true
+    } catch {
+      return false
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  async function open(server) {
+    show('connecting')
+    $('connecting-text').textContent = `Conectando con ${new URL(server).host}…`
+    if (await reachable(server)) {
+      location.replace(appUrl(server))
+      return true
+    }
+    $('failed-hint').textContent = `${new URL(server).host} no responde. Comprueba que el servidor esté encendido y que tengas internet.`
+    show('failed')
+    return false
+  }
+
+  function setup() {
+    $('server').value = localStorage.getItem(KEY) ?? ''
+    $('setup-error').hidden = true
+    show('setup')
+    $('server').focus()
+  }
+
+  $('setup').addEventListener('submit', async (event) => {
+    event.preventDefault()
+    const { url, error } = normalizeServer($('server').value)
+    if (error) {
+      $('setup-error').textContent = error
+      $('setup-error').hidden = false
+      return
+    }
+    $('connect').disabled = true
+    localStorage.setItem(KEY, url)
+    const ok = await open(url)
+    $('connect').disabled = false
+    if (!ok) $('setup-error').hidden = true
+  })
+  $('retry').addEventListener('click', () => open(localStorage.getItem(KEY)))
+  $('change').addEventListener('click', setup)
+
+  /** A newer APK on GitHub Releases, or null (offline, or before the first release). */
+  async function findUpdate() {
+    try {
+      const current = await tauri.invoke('plugin:app|version')
+      const release = await (await fetch(RELEASES, { cache: 'no-store' })).json()
+      return newerApk(release, current)
+    } catch {
+      return null
+    }
+  }
+
+  function start() {
+    $('update').hidden = true
+    const saved = localStorage.getItem(KEY)
+    if (saved && !new URLSearchParams(location.search).has('change')) open(saved)
+    else setup()
+  }
+
+  // A new version is offered before going on (the learner installs it); the check waits
+  // at most 2.5 s so a slow GitHub never delays the tutor.
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  show('connecting')
+  const apk = tauri ? await Promise.race([findUpdate(), sleep(2500).then(() => null)]) : null
+  if (apk) {
+    $('connecting').hidden = true
+    $('update-text').textContent = `Hay una versión nueva de la app (${apk.version}). Descárgala e instálala encima: tus datos están en tu servidor y no se pierden.`
+    $('update-download').onclick = () => tauri.invoke('plugin:opener|open_url', { url: apk.url })
+    $('update-later').onclick = start
+    $('update').hidden = false
+  } else {
+    start()
+  }
+</script>
+</body>
+</html>

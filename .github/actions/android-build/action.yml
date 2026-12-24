@@ -1,0 +1,109 @@
+# Builds the Android app (android/) into an APK for 64-bit ARM phones. Used by
+# android-test.yml (debug, for testing) and release-desktop.yml (release, signed).
+# The Android project is generated on every build (`tauri android init`) and then
+# customized by android/scripts/customize.mjs: it is not committed.
+name: Build the Android app
+description: Generates, customizes and builds the APK of android/
+
+inputs:
+  release:
+    description: "true: signed release APK; false: debug APK (installs without the release key)"
+    default: "false"
+  keystore-base64:
+    description: The release keystore (.jks / PKCS12), base64. Only for release.
+    default: ""
+  keystore-password:
+    description: The keystore and key password. Only for release.
+    default: ""
+  key-alias:
+    description: The key alias. Only for release.
+    default: ""
+
+outputs:
+  apk:
+    description: Path of the built APK
+    value: ${{ steps.locate.outputs.apk }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: "17"
+
+    - uses: android-actions/setup-android@v3
+
+    - name: Android NDK and platform
+      shell: bash
+      run: |
+        sdkmanager --install "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+        echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+    - uses: actions/setup-node@v5
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: android/package-lock.json
+
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: aarch64-linux-android
+
+    - uses: swatinem/rust-cache@v2
+      with:
+        workspaces: android/src-tauri -> target
+
+    - name: Tauri CLI
+      shell: bash
+      working-directory: android
+      run: npm ci --no-fund --no-audit
+
+    - name: Generate the Android project
+      shell: bash
+      working-directory: android
+      run: |
+        npx tauri android init --ci
+        npx tauri icon src-tauri/icons/icon.png
+
+    - name: Release signing key
+      if: inputs.release == 'true'
+      shell: bash
+      working-directory: android/src-tauri/gen/android
+      env:
+        KEYSTORE_BASE64: ${{ inputs.keystore-base64 }}
+        KEYSTORE_PASSWORD: ${{ inputs.keystore-password }}
+        KEY_ALIAS: ${{ inputs.key-alias }}
+      run: |
+        if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
+          echo "::error::Missing the Android signing secrets: see RELEASING.md"
+          exit 1
+        fi
+        echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+        {
+          echo "keyAlias=$KEY_ALIAS"
+          echo "password=$KEYSTORE_PASSWORD"
+          echo "storeFile=$RUNNER_TEMP/release.jks"
+        } > keystore.properties
+
+    - name: Customize (microphone, signing)
+      shell: bash
+      working-directory: android
+      run: node scripts/customize.mjs ${{ inputs.release == 'true' && '--sign' || '' }}
+
+    - name: Build the APK
+      shell: bash
+      working-directory: android
+      run: npx tauri android build --apk --target aarch64 ${{ inputs.release == 'true' && '' || '--debug' }}
+
+    - name: Locate the APK
+      id: locate
+      shell: bash
+      run: |
+        apk=$(find android/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n 1)
+        if [ -z "$apk" ]; then echo "::error::No APK was built"; exit 1; fi
+        if [[ "${{ inputs.release }}" == "true" && "$apk" == *unsigned* ]]; then
+          echo "::error::The release APK is unsigned: $apk"; exit 1
+        fi
+        echo "apk=$apk" >> "$GITHUB_OUTPUT"
+        ls -lh "$apk"

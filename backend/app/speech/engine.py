@@ -24,16 +24,9 @@ class SpeechEngine:
             if settings.stt_final_model == settings.stt_model
             else Transcriber(settings.stt_final_model, settings.stt_threads)
         )
+        self._local_final = local_final
         self.final_transcriber: Transcriber | FallbackTranscriber = local_final
-        if settings.groq_api_key and settings.stt_cloud_enabled:
-            cloud = CloudTranscriber(
-                settings.groq_api_key,
-                settings.groq_base_url,
-                settings.stt_cloud_model,
-                settings.stt_cloud_timeout_s,
-            )
-            self.final_transcriber = FallbackTranscriber(cloud, local_final)
-            log.info("Final transcripts: Groq %s, local fallback", settings.stt_cloud_model)
+        self.set_cloud_key(settings.groq_api_key or None, settings)
         self.speaker = Speaker(settings.models_dir, settings.tts_voice)
         self.phonemes = PhonemeRecognizer(
             Path(settings.models_dir) / "phonemes",
@@ -48,6 +41,19 @@ class SpeechEngine:
         self.partial_every_s = settings.partial_every_s
         self.guess_after_ms = settings.stt_guess_after_ms
         self.ready = False  # set once warm() has run: the app shows "loading" until then
+
+    def set_cloud_key(self, key: str | None, settings: Settings) -> None:
+        """Groq for the final transcript with a key, local Whisper only without one. Called
+        again when the key changes in the app; a voice session already open keeps the
+        transcriber it started with (so the old one is not closed here)."""
+        if key and settings.stt_cloud_enabled:
+            cloud = CloudTranscriber(
+                key, settings.groq_base_url, settings.stt_cloud_model, settings.stt_cloud_timeout_s
+            )
+            self.final_transcriber = FallbackTranscriber(cloud, self._local_final)
+            log.info("Final transcripts: Groq %s, local fallback", settings.stt_cloud_model)
+        else:
+            self.final_transcriber = self._local_final
 
     def new_vad(self) -> SileroStream:
         return SileroStream()

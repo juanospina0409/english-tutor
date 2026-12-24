@@ -44,6 +44,8 @@ Corre en tu propio ordenador con Docker: sin cuentas, sin suscripciones y sin l�
 
 Todo arranca con Docker Compose. Los detalles internos están en [docs/TECNICO.md](docs/TECNICO.md).
 
+**En la nube (opcional):** para usarlo desde el móvil sin tener el PC encendido, se puede instalar en un servidor gratuito de Oracle Cloud, con HTTPS y clave de acceso: [docs/CLOUD.md](docs/CLOUD.md).
+
 ## Requisitos
 - **Docker** con Docker Compose 2.20 o superior:
   - Linux: Docker Engine.
@@ -69,6 +71,7 @@ Todo arranca con Docker Compose. Los detalles internos están en [docs/TECNICO.m
    En PowerShell: `Copy-Item .env.example .env`.
 3. **Edita `.env`:**
    - **`POSTGRES_PASSWORD` (obligatoria):** pon una contraseña larga y aleatoria, por ejemplo la salida de `openssl rand -hex 16`. Sin ella, Docker Compose no arranca.
+   - **Claves de IA (opcionales):** puedes ponerlas aquí o, más cómodo, escribirlas en la propia app la primera vez que la abras (y cambiarlas después en *Claves de IA*). Las que guardes en la app se guardan cifradas y mandan sobre las del `.env`.
    - **`GEMINI_API_KEY` (opcional, recomendada):** consíguela gratis en [Google AI Studio](https://aistudio.google.com/apikey). Hace que el tutor responda en ~1 s y que las tarjetas traigan explicaciones en español y vocabulario.
    - **`GROQ_API_KEY` (opcional):** en [console.groq.com](https://console.groq.com/keys). Además del tutor, transcribe tu voz en la nube, que es más rápido que el modelo local.
 4. **Arranca:**
@@ -130,6 +133,15 @@ El instalador queda en `desktop/dist/`. La primera compilación tarda unos 15 mi
 | La app de escritorio (`desktop/`: ventana, bandeja, atajo, icono) | Publica una versión ([RELEASING.md](RELEASING.md)): las apps instaladas la ofrecen solas. Para probarla antes, genera el instalador y ejecútalo: se instala encima y conserva tu configuración |
 
 **En otro equipo.** Haz allí la instalación (pasos 1 a 3, y `docker compose up -d --build` la primera vez si quieres seguir el avance), instala la app desde Releases y ábrela. Si ya arrancaste el tutor en ese equipo, la app encuentra sola la carpeta del proyecto; si no, te pedirá **elegirla** y la recordará en `%APPDATA%\local.englishtutor.desktop\config.json`. Si Docker está dentro de una distribución de WSL que no es la predeterminada, añade ahí `"wsl_distro": "Ubuntu"` (o el nombre de la tuya).
+
+### App para Android
+Para usar el tutor en el móvil hace falta que corra en un servidor con HTTPS: el de la nube de [docs/CLOUD.md](docs/CLOUD.md) (funciona con el PC apagado) o tu PC a través de Tailscale. La app es solo la pantalla: la voz, la IA y tus datos están en ese servidor.
+
+1. **Descárgala** desde el móvil: en la [última versión](https://github.com/juanospina0409/english-tutor/releases/latest), el archivo `english-tutor-….apk` (en *Assets*).
+2. **Ábrela.** La primera vez Android pide permitir instalar apps desde el navegador: acéptalo. Play Protect puede avisar de que no viene de Play Store; es normal en apps instaladas fuera de la tienda.
+3. **Ábrela y escribe la dirección de tu servidor** (por ejemplo `mitutor.duckdns.org`). La recuerda. Después pide permiso para el micrófono, tu clave de acceso (`APP_TOKEN`) y, si el servidor no tiene, las claves de IA.
+- **Cambiar de servidor:** *Servidor* en la cabecera.
+- **Actualizaciones:** la interfaz se actualiza sola desde tu servidor. Cuando hay una app nueva, al abrirla te ofrece descargarla; se instala encima sin perder nada.
 
 ### Acceso directo con Edge (alternativa)
 Si no quieres instalar la app de escritorio, hay un lanzador que abre la app en una ventana de Edge sin barra de direcciones (Windows con Docker dentro de WSL2):

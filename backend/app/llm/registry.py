@@ -1,4 +1,5 @@
-"""Build the provider chain from settings. Cloud providers without a key are skipped."""
+"""Build the provider chain from settings. Cloud providers without a key are skipped; the
+local Ollama model closes the chain unless LOCAL_LLM=0."""
 
 from app.core.config import Settings
 from app.llm.base import LLMProvider
@@ -6,7 +7,7 @@ from app.llm.providers import OllamaProvider, OpenAICompatProvider
 from app.llm.router import FallbackRouter
 
 
-def build_providers(settings: Settings) -> tuple[list[LLMProvider], OllamaProvider]:
+def build_providers(settings: Settings) -> tuple[list[LLMProvider], OllamaProvider | None]:
     chain: list[LLMProvider] = []
     if settings.groq_api_key:
         chain.append(
@@ -28,6 +29,10 @@ def build_providers(settings: Settings) -> tuple[list[LLMProvider], OllamaProvid
                 settings.cloud_timeout_s,
             )
         )
+    if not settings.local_llm:
+        # No key yet (a fresh cloud server): the chain stays empty and every call fails
+        # until the owner enters one in the app, which asks for it first (app.llm.keys).
+        return chain, None
     # With a cloud tutor the local model is only a fallback: let it leave RAM soon after.
     keep_alive = settings.ollama_keep_alive_fallback if chain else "30m"
     local = OllamaProvider(
@@ -37,6 +42,6 @@ def build_providers(settings: Settings) -> tuple[list[LLMProvider], OllamaProvid
     return chain, local
 
 
-def build_router(settings: Settings) -> tuple[FallbackRouter, OllamaProvider]:
+def build_router(settings: Settings) -> tuple[FallbackRouter, OllamaProvider | None]:
     providers, local = build_providers(settings)
     return FallbackRouter(providers), local

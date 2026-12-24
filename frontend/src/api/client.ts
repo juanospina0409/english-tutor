@@ -1,5 +1,7 @@
 import type {
+  ApiKeys,
   GlossaryEntry,
+  KeyProvider,
   Progress,
   Profile,
   ProviderStatus,
@@ -10,11 +12,15 @@ import type {
   TurnResponse,
 } from '../types'
 
+/** Fired when the server asks for the login again (APP_TOKEN set, cookie gone). */
+export const UNAUTHORIZED = 'tutor:unauthorized'
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, {
     headers: { 'Content-Type': 'application/json' },
     ...init,
   })
+  if (response.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED))
   if (!response.ok) {
     const body = await response.json().catch(() => ({}))
     const detail = typeof body.detail === 'string' ? body.detail : response.statusText
@@ -24,6 +30,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  /** required: the server has a login (APP_TOKEN). ok: this browser is logged in. */
+  authStatus: () => request<{ required: boolean; ok: boolean }>('/auth'),
+  login: (token: string) =>
+    request<{ ok: boolean }>('/login', { method: 'POST', body: JSON.stringify({ token }) }),
+  /** The Gemini/Groq keys entered in the app: where each comes from, never the key. */
+  keys: () => request<ApiKeys>('/keys'),
+  /** Checked with the provider before it is stored (400: refused, 502: not reachable). */
+  saveKey: (provider: KeyProvider, key: string) =>
+    request<ApiKeys>(`/keys/${provider}`, { method: 'PUT', body: JSON.stringify({ key }) }),
+  deleteKey: (provider: KeyProvider) => request<ApiKeys>(`/keys/${provider}`, { method: 'DELETE' }),
   startSession: (input: StartSessionInput) =>
     request<Session>('/sessions', { method: 'POST', body: JSON.stringify(input) }),
   sendTurn: (sessionId: string, text: string) =>

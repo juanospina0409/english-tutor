@@ -1,0 +1,49 @@
+# Test builds of the Android app: on every push to a branch other than main that touches
+# android/, a debug APK is built and attached to the run as an artifact. Download it on the
+# phone from the run's page ("Artifacts") and install it: a debug APK needs no release key.
+# Releases (signed) are built by release-desktop.yml.
+name: Android test build
+
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - "android/**"
+      - ".github/actions/android-build/**"
+      - ".github/workflows/android-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Start page tests
+        working-directory: android
+        run: node --test "ui/*.test.js"
+
+      - name: Build
+        id: build
+        uses: ./.github/actions/android-build
+
+      - name: Name it
+        id: name
+        run: |
+          version=$(node -p "require('./android/src-tauri/tauri.conf.json').version")
+          out="english-tutor-${version}-debug-${GITHUB_SHA::7}.apk"
+          cp "${{ steps.build.outputs.apk }}" "$out"
+          echo "file=$out" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.name.outputs.file }}
+          path: ${{ steps.name.outputs.file }}
+          retention-days: 14
